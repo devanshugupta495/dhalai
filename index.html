@@ -322,6 +322,7 @@ input,select,textarea{font-size:16px}
 @media(max-height:700px){.lhead{padding-top:18px!important;padding-bottom:64px!important}.lhead h1{font-size:32px!important;margin-top:6px!important}.pad button{min-height:48px;font-size:22px}.pad{gap:8px}}
 .al{width:100%;text-align:left;color:inherit;font:inherit;font-size:15.5px}.al.tap{cursor:pointer}.al.tap:active{transform:scale(.98)}.al .alc{margin-left:auto;display:flex;opacity:.55;flex:none}.al .alc svg{width:18px;height:18px}
 .syb{position:absolute;right:-1px;bottom:-1px;width:14px;height:14px;border-radius:50%;border:2.5px solid var(--bg);background:#16a34a;display:inline-block;flex:none}.syb.busy{background:#f59e0b}.syb.off{background:#9ca3af}.syb.bad{background:#dc2626}
+.demo[hidden]{display:none!important}
 </style>
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 </head>
@@ -726,16 +727,23 @@ function loginView(){const m=$('#main');const last=prefs.get('mobile','');
  m.innerHTML=`<div class="login"><div class="lhead">${LOGO(68)}<h1>${L('ढलाई','Dhalai')}</h1><p>${L('फ़ाउंड्री का पूरा हिसाब, एक जगह','Your whole foundry, in one place')}</p></div>
  <div class="card lcard"><div class="fld" style="margin-top:0"><label for="lm">${L('मोबाइल नंबर','Mobile number')}</label><input id="lm" class="lm" type="tel" inputmode="numeric" maxlength="10" value="${esc(last)}" autocomplete="tel"></div>
  <div class="pinl">${L('4 अंकों का PIN','4-digit PIN')}</div><div class="dots" id="dots"></div><div class="pad" id="pad"></div><p id="lerr" class="bad" style="text-align:center;min-height:1.4em;margin:10px 0 0;font-weight:600"></p></div>
- <div class="demo" ${DB_users_all().length?'':'hidden'}><div class="mut small">${L('डेमो लॉगिन (सैंपल डेटा) — दबाकर खोलें','Demo logins (sample data) — tap to open')}</div>${DB_users_all().map(u=>`<button data-m="${esc(u.mobile)}" data-p="${esc(u.pin)}"><b>${esc(L(ROLES[u.role][0],ROLES[u.role][1]))}</b> <span class="mut">· ${esc(u.mobile)} · PIN ${esc(u.pin)}</span></button>`).join('')}</div>
- ${SY.on()?'':`<div class="row" style="justify-content:center;margin-top:14px"><button class="btn ghost sm" id="llink">${ic('users')} ${L('नया फ़ोन? कंपनी से जोड़ो','New phone? Link to company')}</button></div>`}<div class="row" style="justify-content:center;margin-top:16px"><button class="btn ghost sm" id="llang">${lang==='hi'?'English':'हिंदी'}</button></div></div>`;
+ ${HOSTED&&DB_users_all().length?`<div class="row" style="justify-content:center;margin-top:12px"><button class="link" id="ldemo">${L('डेमो (सैंपल) देखना है?','Want to see the demo?')}</button></div>`:''}<div class="demo" ${DB_users_all().length&&!HOSTED?'':'hidden'}><div class="mut small">${L('डेमो लॉगिन (सैंपल डेटा) — दबाकर खोलें','Demo logins (sample data) — tap to open')}</div>${DB_users_all().map(u=>`<button data-m="${esc(u.mobile)}" data-p="${esc(u.pin)}"><b>${esc(L(ROLES[u.role][0],ROLES[u.role][1]))}</b> <span class="mut">· ${esc(u.mobile)} · PIN ${esc(u.pin)}</span></button>`).join('')}</div>
+ ${SY.on()||!HOSTED?'':`<div class="row" style="justify-content:center;margin-top:10px"><button class="link small" id="llink">${L('मालिक: ईमेल-पासवर्ड से जोड़ो','Owner: link with email & password')}</button></div>`}<div class="row" style="justify-content:center;margin-top:16px"><button class="btn ghost sm" id="llang">${lang==='hi'?'English':'हिंदी'}</button></div></div>`;
  pinBuf='';drawDots();
  $('#pad').innerHTML=['1','2','3','4','5','6','7','8','9','⌫','0','✓'].map(k=>`<button type="button" data-k="${k}">${k}</button>`).join('');
  $$('#pad button').forEach(b=>b.onclick=()=>{const k=b.dataset.k;if(k==='⌫')pinBuf=pinBuf.slice(0,-1);else if(k==='✓')tryLogin();else if(pinBuf.length<4){pinBuf+=k;if(pinBuf.length===4){drawDots();return tryLogin()}}drawDots()});
  $$('.demo button[data-m]').forEach(b=>b.onclick=()=>{$('#lm').value=b.dataset.m;pinBuf=b.dataset.p;drawDots();tryLogin()});
- $('#llang').onclick=()=>{lang=lang==='hi'?'en':'hi';prefs.set('lang',lang);render()};$('#llink')&&($('#llink').onclick=linkSheet)}
+ $('#llang').onclick=()=>{lang=lang==='hi'?'en':'hi';prefs.set('lang',lang);render()};$('#llink')&&($('#llink').onclick=linkSheet);$('#ldemo')&&($('#ldemo').onclick=()=>{$('.demo').hidden=false;$('#ldemo').hidden=true})}
 const DB_users_all=()=>S.meta&&S.meta.fresh?[]:S.users.filter(u=>!u.deleted&&u.active&&u.sample);
 function drawDots(){$('#dots').innerHTML=[0,1,2,3].map(i=>`<i class="${i<pinBuf.length?'f':''}"></i>`).join('')}
-function tryLogin(){const mob=$('#lm').value.trim();if(mob.length!==10){$('#lerr').textContent=L('मोबाइल नंबर पूरे 10 अंक का डालें','Enter the full 10-digit mobile number');pinBuf='';drawDots();return}const u=S.users.find(x=>!x.deleted&&x.mobile===mob);
+async function tryLogin(){const mob=$('#lm').value.trim();if(mob.length!==10){$('#lerr').textContent=L('मोबाइल नंबर पूरे 10 अंक का डालें','Enter the full 10-digit mobile number');pinBuf='';drawDots();return}
+ if(HOSTED&&!SY.on()&&navigator.onLine){const pin=pinBuf;$('#lerr').textContent=L('जाँच रहे हैं…','Checking…');$('#lerr').className='mut';
+  const r=await pinLogin(mob,pin);$('#lerr').className='bad';
+  if(r.ok){$('#lerr').textContent=L('डेटा ला रहे हैं…','Fetching data…');$('#lerr').className='mut';await syReplaceFromServer(r.user_id);return}
+  if(r.err==='locked'){$('#lerr').textContent=L('5 बार गलत PIN — 15 मिनट बाद कोशिश करें','5 wrong PINs — try again after 15 minutes');pinBuf='';drawDots();return}
+  if(r.err==='wrong'&&!S.users.some(x=>!x.deleted&&x.mobile===mob&&x.pin===pin)){$('#lerr').textContent=L(`मोबाइल या PIN गलत है (${r.left} मौके बचे)`,`Wrong mobile or PIN (${r.left} tries left)`);pinBuf='';drawDots();return}
+ }
+ const u=S.users.find(x=>!x.deleted&&x.mobile===mob);
  if(!u||u.pin!==pinBuf){$('#lerr').textContent=L('मोबाइल या PIN गलत है','Wrong mobile or PIN');pinBuf='';drawDots();return}
  if(!u.active){$('#lerr').textContent=L('यह लॉगिन बंद है। मालिक से बात करें।','This login is blocked. Talk to the owner.');pinBuf='';drawDots();return}
  U=u;prefs.set('mobile',mob);prefs.set('uid',u.id);go(location.hash.slice(1)||'home')}
@@ -956,6 +964,7 @@ function recipeForm(r,done,isNew){const its=DB.all('items').filter(i=>['returns'
   onSave:v=>{const nr={id:r?.id||uid(),name:v.name,lines:its.map(i=>({item_id:i.id,kg:num(v['i_'+i.id])})).filter(l=>l.kg)};const c=co(),b=JSON.stringify(c.recipes||[]);c.recipes=c.recipes||[];const k=c.recipes.findIndex(x=>x.id===nr.id);if(k>=0)c.recipes[k]=nr;else c.recipes.push(nr);audit('edit','companies',c.id,b,JSON.stringify(c.recipes));persist();done&&done(nr)}})}
 
 /* ============ online sync (Supabase): every phone shares one company data ============ */
+const HOSTED=location.protocol==='https:'&&!/claude|anthropic/.test(location.hostname);
 const SB={url:'https://zyspfrroaziikpfwduwt.supabase.co',key:'sb_publishable_imfZXgY8EZlBUkOd4hvfTg_gSjJPzoR'};
 const SY={st:null,h:{},cur:'',bcur:'',phs:{},busy:false,last:0,err:'',pend:0,t:null,needRender:false,
  sess(){try{return JSON.parse(localStorage.getItem('dh_sb')||'null')}catch(e){return null}},
@@ -1007,6 +1016,9 @@ function syBadge(){const b=$('#syb');if(!b)return;const on=SY.on();b.hidden=!on;
 setInterval(()=>{if(SY.on()&&document.visibilityState==='visible')syncNow()},25000);
 addEventListener('online',()=>syncNow());document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')syncNow()});
 function syAfterClose(){if(SY.needRender&&U){SY.needRender=false;render()}}
+async function pinLogin(mobile,pin){try{const r=await fetch(`${SB.url}/functions/v1/pin-login`,{method:'POST',headers:{apikey:SB.key,'Content-Type':'application/json'},body:JSON.stringify({mobile,pin})});
+ const j=await r.json().catch(()=>({}));if(r.ok&&j.access_token){SY.setSess({access:j.access_token,refresh:j.refresh_token,exp:Date.now()+(+j.expires_in||3600)*1000-60000,email:mobile,company:j.company,user:j.user_id});return{ok:true,user_id:j.user_id}}
+ return{ok:false,err:j.error||'server',left:j.left}}catch(e){return{ok:false,err:'net'}}}
 /* link this phone with the owner's company login */
 function linkSheet(){formSheet({title:L('इस फ़ोन को ऑनलाइन जोड़ो','Link this phone online'),icon:'users',rec:{email:co().email||'',info:L('मालिक का ईमेल और ऑनलाइन पासवर्ड डालें। ये हर फ़ोन में सिर्फ़ एक बार डालना है। स्टाफ़ को पासवर्ड न बताएँ — मालिक खुद डाले।','Enter the owner\'s email and online password. Needed only once per phone. Do not tell staff the password — the owner types it.')},
  fields:[{k:'info',type:'info'},{k:'email',label:L('ईमेल','Email'),req:1},{k:'pw',type:'password',label:L('ऑनलाइन पासवर्ड','Online password'),req:1}],
@@ -1017,12 +1029,12 @@ function linkSheet(){formSheet({title:L('इस फ़ोन को ऑनला
    if(any&&any.length){confirmBox(L('ऑनलाइन में कंपनी का डेटा है। इस फ़ोन का अभी का डेटा हटाकर ऑनलाइन वाला लाएँ?','The company already has online data. Replace this phone\'s data with the online data?'),async()=>{closeSheet();await syReplaceFromServer()},()=>{SY.setSess(null);syBadge()},L('हाँ, ऑनलाइन वाला लाओ','Yes, get online data'))}
    else confirmBox(L('ऑनलाइन अभी खाली है। इस फ़ोन का सारा डेटा ऑनलाइन भेजें? (पहला फ़ोन — मालिक का)','Online is empty. Send all of this phone\'s data online? (first phone — owner\'s)'),async()=>{closeSheet();SY.h={};SY.cur='';sySave();toast(L('भेज रहे हैं…','Sending…'));await syncNow(true);render()},()=>{SY.setSess(null);syBadge()},L('हाँ, भेजो','Yes, send'));
   }catch(e){SY.setSess(null);toast(/invalid|credentials|400/i.test(String(e.message))?L('ईमेल या पासवर्ड गलत है','Wrong email or password'):L('इंटरनेट नहीं मिला, फिर कोशिश करें','No internet, try again'))}}})}
-async function syReplaceFromServer(){const keep=S.meta;const comp=SY.sess().company;S={meta:keep};['companies','users'].forEach(c=>S[c]=[]);SY.h={};SY.cur='';SY.bcur='';sySave();
+async function syReplaceFromServer(loginId){const keep=S.meta;const comp=SY.sess().company;S={meta:keep};['companies','users'].forEach(c=>S[c]=[]);SY.h={};SY.cur='';SY.bcur='';sySave();
  toast(L('ऑनलाइन से ला रहे हैं…','Fetching online data…'));
  try{await syPull();(S.companies||[]).length||S.companies.push({id:comp,name:'Company',th:{ratioGood:8,lossGood:7,rejGood:5,yieldGood:60},floorCap:300,recipes:[]});
   ['parties','items','stockTx','products','workers','moulds','heats','orders','plans'].forEach(c=>S[c]=S[c]||[]);persist();await syPhotos().catch(()=>{});
-  U=null;prefs.set('mobile','');render();toast(L('डेटा आ गया ✓ — अब अपने मोबाइल और PIN से लॉगिन करें','Data received ✓ — now log in with your mobile and PIN'))}
- catch(e){toast(L('डेटा नहीं आया, इंटरनेट देखें','Could not fetch, check internet'))}}
+  const lu=loginId&&S.users.find(u=>u.id===loginId&&!u.deleted);if(lu){U=lu;prefs.set('mobile',lu.mobile);prefs.set('uid',lu.id);S.meta.fresh=S.meta.fresh||today();persist();go('home');toast(L('डेटा आ गया ✓','Data received ✓'))}else{U=null;prefs.set('mobile','');render();toast(L('डेटा आ गया ✓ — अब अपने मोबाइल और PIN से लॉगिन करें','Data received ✓ — now log in with your mobile and PIN'))}}
+ catch(e){if(loginId)SY.setSess(null);toast(L('डेटा नहीं आया, इंटरनेट देखें','Could not fetch, check internet'));render()}}
 function unlinkPhone(){confirmBox(L('इस फ़ोन को ऑनलाइन से हटाएँ? फ़ोन का डेटा रहेगा पर दूसरे फ़ोन से नहीं मिलेगा।','Unlink this phone? Data stays here but no longer syncs.'),()=>{closeSheet();SY.setSess(null);syBadge();render()},null,L('हाँ, हटाओ','Yes, unlink'))}
 function syncCard(){const s=SY.sess();const ago=SY.last?Math.round((Date.now()-SY.last)/60000):null;
  return`<h2 class="sec">${ic('users')}${L('ऑनलाइन — सब फ़ोन एक साथ','Online — all phones together')}</h2><div class="card">${s?`<div class="lh"><span class="syb ${SY.err?(SY.err==='offline'?'off':'bad'):'ok'}" style="position:static"></span><div class="grow"><b>${SY.err==='relogin'?L('दोबारा जोड़ना होगा','Needs linking again'):SY.err==='offline'?L('इंटरनेट नहीं — बाद में अपने आप भेजेगा','No internet — will send later'):SY.err?L('भेजने में दिक्कत','Sync problem'):L('जुड़ा है ✓','Linked ✓')}</b><div class="mut small">${esc(s.email||'')} · ${ago===null?L('अभी भेजा नहीं','not synced yet'):ago<1?L('अभी-अभी मिलाया','synced just now'):L(`${ago} मिनट पहले मिलाया`,`synced ${ago} min ago`)}${SY.pend?` · ${SY.pend} ${L('बाकी','pending')}`:''}</div></div></div>
