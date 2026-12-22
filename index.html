@@ -728,12 +728,12 @@ function loginView(){const m=$('#main');const last=prefs.get('mobile','');
  <div class="card lcard"><div class="fld" style="margin-top:0"><label for="lm">${L('मोबाइल नंबर','Mobile number')}</label><input id="lm" class="lm" type="tel" inputmode="numeric" maxlength="10" value="${esc(last)}" autocomplete="tel"></div>
  <div class="pinl">${L('4 अंकों का PIN','4-digit PIN')}</div><div class="dots" id="dots"></div><div class="pad" id="pad"></div><p id="lerr" class="bad" style="text-align:center;min-height:1.4em;margin:10px 0 0;font-weight:600"></p></div>
  ${HOSTED&&DB_users_all().length?`<div class="row" style="justify-content:center;margin-top:12px"><button class="link" id="ldemo">${L('डेमो (सैंपल) देखना है?','Want to see the demo?')}</button></div>`:''}<div class="demo" ${DB_users_all().length&&!HOSTED?'':'hidden'}><div class="mut small">${L('डेमो लॉगिन (सैंपल डेटा) — दबाकर खोलें','Demo logins (sample data) — tap to open')}</div>${DB_users_all().map(u=>`<button data-m="${esc(u.mobile)}" data-p="${esc(u.pin)}"><b>${esc(L(ROLES[u.role][0],ROLES[u.role][1]))}</b> <span class="mut">· ${esc(u.mobile)} · PIN ${esc(u.pin)}</span></button>`).join('')}</div>
- ${SY.on()||!HOSTED?'':`<div class="row" style="justify-content:center;margin-top:10px"><button class="link small" id="llink">${L('मालिक: ईमेल-पासवर्ड से जोड़ो','Owner: link with email & password')}</button></div>`}${instBtn()}<div class="row" style="justify-content:center;margin-top:16px"><button class="btn ghost sm" id="llang">${lang==='hi'?'English':'हिंदी'}</button></div></div>`;
+ ${SY.on()||!HOSTED?'':`<div class="row" style="justify-content:center;margin-top:10px"><button class="link small" id="lfirst">${L('मालिक: पहली बार शुरू करो','Owner: first-time setup')}</button></div>`}${instBtn()}<div class="row" style="justify-content:center;margin-top:16px"><button class="btn ghost sm" id="llang">${lang==='hi'?'English':'हिंदी'}</button></div></div>`;
  pinBuf='';drawDots();
  $('#pad').innerHTML=['1','2','3','4','5','6','7','8','9','⌫','0','✓'].map(k=>`<button type="button" data-k="${k}">${k}</button>`).join('');
  $$('#pad button').forEach(b=>b.onclick=()=>{const k=b.dataset.k;if(k==='⌫')pinBuf=pinBuf.slice(0,-1);else if(k==='✓')tryLogin();else if(pinBuf.length<4){pinBuf+=k;if(pinBuf.length===4){drawDots();return tryLogin()}}drawDots()});
  $$('.demo button[data-m]').forEach(b=>b.onclick=()=>{$('#lm').value=b.dataset.m;pinBuf=b.dataset.p;drawDots();tryLogin()});
- $('#llang').onclick=()=>{lang=lang==='hi'?'en':'hi';prefs.set('lang',lang);render()};$('#llink')&&($('#llink').onclick=linkSheet);$('#ldemo')&&($('#ldemo').onclick=()=>{$('.demo').hidden=false;$('#ldemo').hidden=true})}
+ $('#llang').onclick=()=>{lang=lang==='hi'?'en':'hi';prefs.set('lang',lang);render()};$('#llink')&&($('#llink').onclick=linkSheet);$('#lfirst')&&($('#lfirst').onclick=firstSetup);$('#ldemo')&&($('#ldemo').onclick=()=>{$('.demo').hidden=false;$('#ldemo').hidden=true})}
 const DB_users_all=()=>S.meta&&S.meta.fresh?[]:S.users.filter(u=>!u.deleted&&u.active&&u.sample);
 function drawDots(){$('#dots').innerHTML=[0,1,2,3].map(i=>`<i class="${i<pinBuf.length?'f':''}"></i>`).join('')}
 async function tryLogin(){const mob=$('#lm').value.trim();if(mob.length!==10){$('#lerr').textContent=L('मोबाइल नंबर पूरे 10 अंक का डालें','Enter the full 10-digit mobile number');pinBuf='';drawDots();return}
@@ -1054,11 +1054,25 @@ function freshStart(){const c=co(),own=S.users.find(u=>u.role==='owner'&&!u.dele
  formSheet({title:L('असली काम शुरू करो','Start real work'),icon:'check',rec:{mobile:c.phone||'',name:'',info:L('सारा सैंपल डेटा (पार्टी, पैटर्न, कारीगर, भट्टी, बिल, स्टॉक…) हट जाएगा। कंपनी की सेटिंग, माल के नाम (लोहा, कोक…), ट्रॉली रेसिपी और कैश/बैंक खाते रहेंगे। बाकी लॉगिन हट जाएँगे — स्टाफ़ को बाद में "यूज़र" में जोड़ें।','All sample data (parties, patterns, workers, heats, bills, stock…) is removed. Company settings, material names, trolley recipes and cash/bank accounts stay. Other logins are removed — add staff later in Users.')},fields:[
   {k:'info',type:'info'},
   {k:'name',label:L('मालिक का नाम','Owner name'),req:1},{k:'mobile',type:'tel',label:L('मालिक का मोबाइल (लॉगिन के लिए)','Owner mobile (for login)'),req:1},{k:'pin',type:'pin',label:L('नया 4 अंक का PIN','New 4-digit PIN'),req:1}],
-  onSave:v=>{if(!/^\d{4}$/.test(v.pin||'')){toast(L('PIN 4 अंक का होना चाहिए','PIN must be 4 digits'));return false}
+  onSave:v=>{if(!/^\d{4}$/.test(v.pin||'')){toast(L('PIN 4 अंक का होना चाहिए','PIN must be 4 digits'));return false}doFresh(v);toast(L('तैयार ✓ — अब अपना असली डेटा भरें','Ready ✓ — now enter your real data'));go('home')}})}
+
+
+function doFresh(v){const c=co(),own=S.users.find(u=>u.role==='owner'&&!u.deleted)||S.users[0];
    const keep={companies:1,items:1,accounts:1,users:1};syncCols().forEach(k=>{if(keep[k])return;(S[k]||[]).forEach(r=>{if(r&&r.company_id===c.id)r.deleted=true})});
    (S.items||[]).forEach(i=>{delete i.sample;if('opening'in i)i.opening=0});(S.accounts||[]).forEach(a=>{delete a.sample;if('opening'in a)a.opening=0});
    S.users.forEach(u=>{if(u.id!==own.id)u.deleted=true});Object.assign(own,{name:v.name,mobile:v.mobile,pin:v.pin,role:'owner',active:true});delete own.sample;
-   S.meta.fresh=today();persist();U=own;prefs.set('mobile',v.mobile);toast(L('तैयार ✓ — अब अपना असली डेटा भरें','Ready ✓ — now enter your real data'));go('home')}})}
+   S.meta.fresh=today();persist();U=own;prefs.set('mobile',v.mobile);}
+/* owner's very first setup on the online app: one screen */
+function firstSetup(){formSheet({title:L('पहली बार शुरू करो (मालिक)','First-time setup (owner)'),icon:'check',rec:{email:'shrisanwariyaindustries7@gmail.com',mobile:'7568448855',info:L('ये सिर्फ़ एक बार, सिर्फ़ मालिक करेगा। ऐप खाली शुरू होगा — कोई पुराना/नमूने का डेटा नहीं जाएगा। बाद में स्टाफ़ बस मोबाइल + PIN से खोलेंगे।','Only once, only the owner. The app starts empty — no sample data is sent. Later staff just use mobile + PIN.')},
+ fields:[{k:'info',type:'info'},{k:'email',label:L('ऑनलाइन ईमेल','Online email'),req:1},{k:'pw',type:'password',label:L('ऑनलाइन पासवर्ड (जो Supabase में बनाया)','Online password (made in Supabase)'),req:1},{k:'name',label:L('आपका नाम','Your name'),req:1},{k:'mobile',type:'tel',label:L('आपका मोबाइल (लॉगिन के लिए)','Your mobile (for login)'),req:1},{k:'pin',type:'pin',label:L('अपना 4 अंक का PIN बनाओ','Make your 4-digit PIN'),req:1}],
+ onSave:v=>{if(!/^\d{4}$/.test(v.pin||'')){toast(L('PIN 4 अंक का होना चाहिए','PIN must be 4 digits'));return false}
+  (async()=>{toast(L('जोड़ रहे हैं…','Connecting…'));try{const a=await sbAuth({email:v.email.trim(),password:v.pw},'password');SY.setSess({...a,email:a.email||v.email.trim()});
+   const m=await sbFetch('members?select=company_id');if(!m||!m.length){SY.setSess(null);toast(L('इस ईमेल को कंपनी से नहीं जोड़ा गया है','This email is not linked to a company'));return}
+   const s=SY.sess();s.company=m[0].company_id;SY.setSess(s);
+   const any=await sbFetch(`records?select=id&company_id=eq.${encodeURIComponent(s.company)}&limit=1`);
+   if(any&&any.length){toast(L('कंपनी पहले से चालू है — डेटा ला रहे हैं','Company already set up — fetching data'));await syReplaceFromServer();return}
+   doFresh(v);syncCols().forEach(k=>{S[k]=(S[k]||[]).filter(r=>r&&!r.deleted)});S.audit=[];persist();SY.h={};SY.cur='';sySave();await syncNow();render();toast(L('तैयार ✓ — अब अपना असली डेटा भरें','Ready ✓ — now enter your real data'))}
+   catch(e){SY.setSess(null);toast(/invalid|credentials|400/i.test(String(e.message))?L('ईमेल या पासवर्ड गलत है','Wrong email or password'):L('इंटरनेट नहीं मिला, फिर कोशिश करें','No internet, try again'))}})()}})}
 
 /* ============ moulding plan (who makes what) ============ */
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-ai]');if(!b)return;const a=(window.__al||[])[+b.dataset.ai];if(a&&a[3])a[3]()});
