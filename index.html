@@ -341,6 +341,7 @@ input,select,textarea{font-size:16px}
 .sech{display:flex;align-items:center;justify-content:space-between;margin:6px 0 8px}.sech h2{font-size:18px;margin:0}
 .bigl{width:100%;display:flex;align-items:center;gap:12px;margin-top:14px;background:var(--card);border:1px solid var(--line2);border-radius:18px;padding:14px 16px;color:inherit;font:inherit;text-align:left;cursor:pointer}.bigl span{flex:1;display:flex;flex-direction:column}.bigl small{color:var(--mut);font-size:13px}.bigl>svg:first-child{color:var(--hot)}
 .pkadd{border-style:dashed!important;color:var(--hot)}.pkadd b{display:flex;align-items:center;gap:6px}.pkadd svg{width:16px;height:16px}.pknew{grid-column:1/-1;display:flex;flex-direction:column;gap:8px;background:var(--soft);border-radius:14px;padding:12px}.pknew input{min-height:48px;border-radius:12px;border:1px solid var(--line2);padding:0 12px;font:inherit;font-size:16px;background:var(--card);color:inherit}
+.wtr{border:1px solid var(--line2);border-radius:14px;padding:10px 12px;margin:8px 0;background:var(--card)}.wtr b{display:block;font-size:14px;margin-bottom:6px}.wti{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.wti label{font-size:11px;color:var(--mut);display:flex;flex-direction:column;gap:4px}.wti input{min-height:44px;border-radius:10px;border:1px solid var(--line2);padding:0 8px;font:inherit;font-size:16px;background:var(--soft);color:inherit;width:100%}
 </style>
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 </head>
@@ -440,7 +441,7 @@ del(col,id){const r=DB.get(col,id);if(!r)return;r.deleted=true;r.updated_at=new 
 };
 function audit(action,col,rid,before,after){S.audit.push({id:uid(),company_id:DB.cid(),at:new Date().toISOString(),user_id:U?.id,action,col,rec_id:rid,before:before.length>12000?'':before,after:after.length>12000?'':after});if(S.audit.length>4000)S.audit.splice(0,S.audit.length-4000)}
 const co=()=>S.companies.find(c=>c.id===DB.cid())||S.companies[0];
-const item=id=>DB.get('items',id)||{};
+const item=id=>DB.get('items',id)||(p=>p&&p.trade?{...p,unit:'pcs'}:null)(DB.get('products',id))||{};
 const prod=id=>DB.get('products',id)||{};
 const party=id=>DB.get('parties',id)||{};
 const worker=id=>DB.get('workers',id)||{};
@@ -514,7 +515,7 @@ function syncHeatStock(h,raw){
  if(ret&&c.returnsKg>0&&c.hasResult)add({item_id:ret.id,qty:Math.round(c.returnsKg),type:'return',note:'Runner/riser/reject '+h.no});
  if(!raw)persist()}
 const resOK=h=>!h.status||h.status==='done';
-function orderProg(o){const lines=(o.lines||[]).map(l=>{const made=sum(DB.all('heats').filter(resOK),h=>sum((h.pours||[]).filter(p=>{const m=DB.get('moulds',p.mould_id);return m&&m.order_id===o.id&&m.product_id===l.product_id}),p=>+p.good||0));const floor=sum(pendingMoulds().filter(x=>x.m.order_id===o.id&&x.m.product_id===l.product_id),x=>x.left*(+prod(l.product_id).pcsPerBox||1));const sent=typeof sentQty==='function'?sentQty(l.product_id,o.id):0;return{...l,made,floor,sent}});
+function orderProg(o){const lines=(o.lines||[]).map(l=>{if(prod(l.product_id).trade){const sent=typeof sentQty==='function'?sentQty(l.product_id,o.id):0;return{...l,made:+l.qty||0,floor:0,sent,trade:1}}const made=sum(DB.all('heats').filter(resOK),h=>sum((h.pours||[]).filter(p=>{const m=DB.get('moulds',p.mould_id);return m&&m.order_id===o.id&&m.product_id===l.product_id}),p=>+p.good||0));const floor=sum(pendingMoulds().filter(x=>x.m.order_id===o.id&&x.m.product_id===l.product_id),x=>x.left*(+prod(l.product_id).pcsPerBox||1));const sent=typeof sentQty==='function'?sentQty(l.product_id,o.id):0;return{...l,made,floor,sent}});
  const qty=sum(lines,l=>+l.qty||0),made=sum(lines,l=>Math.min(+l.made,+l.qty||0)),sent=sum(lines,l=>Math.min(+l.sent,+l.qty||0));const pct=qty?made/qty*100:0,sentPct=qty?sent/qty*100:0;
  let status=o.status==='closed'?'closed':sentPct>=100?'sent':pct>=100?'ready':(made>0||sum(lines,l=>l.floor)>0)?'prod':'new';
  const late=!['ready','sent','closed'].includes(status)&&o.due&&o.due<today();
@@ -523,10 +524,47 @@ function orderProg(o){const lines=(o.lines||[]).map(l=>{const made=sum(DB.all('h
 const OST={new:['नया','New'],prod:['प्रोडक्शन में','In production'],ready:['तैयार','Ready'],sent:['भेज दिया','Dispatched'],closed:['बंद','Closed']};
 
 /* ============ sample data ============ */
+/* ============ real masters (Shri Sanwariya Industries) ============ */
+const RM_SIZES={ac:[80,100,125,150,200,250,300,350,400,450,500,600],pl:[50,63,75,90,110,125,140,160,180,200,225,250,280,315,355],di:[80,100,125,150,200,250,300,350,400,450,500,600]};
+const FAMS=()=>[['ac',L('AC सीमेंट पाइप के CID जॉइंट','CID joints for AC cement pipe')],['pvc',L('PVC पाइप के CID जॉइंट','CID joints for PVC pipe')],['hdpe',L('HDPE पाइप के CID जॉइंट','CID joints for HDPE pipe')],['di',L('DI पाइप के CID जॉइंट','CID joints for DI pipe')],['trans',L('ट्रांज़िशन CID जॉइंट','Transition CID joints')],['difit',L('DI फ़िटिंग','DI fittings')],['hp',L('हैंड पंप पार्ट','Hand pump parts')],['other',L('बाकी','Other')]];
+function realList(){const R={items:[],products:[],trade:[],machines:[]};
+ const it=(rk,name,nameHi,role,o)=>R.items.push(Object.assign({rk,name,nameHi,cat:'raw',unit:'kg',role,basketKg:0,rate:'',min:''},o||{}));
+ it('ci','CI scrap','CI स्क्रैप','metal',{basketKg:30});it('pig','Pig iron scrap','पिग आयरन स्क्रैप','metal',{basketKg:25});
+ it('ret','Own runner-riser','रनर-राइज़र (अपना)','returns',{basketKg:30});it('coal','Coal (coke)','कोयला (कोक)','coke',{basketKg:20});it('lime','Lime stone','चूना पत्थर','flux',{basketKg:10});
+ const P=(rk,fam,size,name,nameHi,o)=>R.products.push(Object.assign({rk,fam,size,name,nameHi,owner:'own',condition:'good',grade:'FG 200',rateUnit:'kg',pcsPerBox:1,sets:1,hsn:'7307',gst:18},o||{}));
+ RM_SIZES.ac.forEach(s=>[10,15,20,25].forEach(c=>P(`ac-${s}-${c}`,'ac',s,`CID joint AC pipe ${s}mm class ${c}`,`CID जॉइंट AC पाइप ${s}mm क्लास ${c}`)));
+ [['pvc','PVC'],['hdpe','HDPE']].forEach(([f,F])=>RM_SIZES.pl.forEach(s=>[['long','long collar','लंबा कॉलर'],['short','short collar','छोटा कॉलर']].forEach(([k,e,h])=>P(`${f}-${s}-${k}`,f,s,`CID joint ${F} pipe ${s}mm ${e}`,`CID जॉइंट ${F} पाइप ${s}mm ${h}`))));
+ RM_SIZES.di.forEach(s=>P(`di-${s}-long`,'di',s,`CID joint DI pipe ${s}mm long collar`,`CID जॉइंट DI पाइप ${s}mm लंबा कॉलर`));
+ P('trans-mix','trans','',`CID transition joint (mix)`,`CID ट्रांज़िशन जॉइंट (मिक्स)`);
+ P('difit','difit','','DI fitting','DI फ़िटिंग');[['hp-m2-cyl','India Mark II cylinder body (63.5mm)','इंडिया मार्क II सिलेंडर बॉडी (63.5mm)'],['hp-m2-capu','India Mark II reducer cap (upper)','इंडिया मार्क II रिड्यूसर कैप (ऊपर)'],['hp-m2-capl','India Mark II reducer cap (lower)','इंडिया मार्क II रिड्यूसर कैप (नीचे)'],['hp-edw-cyl','Extra deep well cylinder body','एक्स्ट्रा डीप वेल सिलेंडर बॉडी'],['hp-m3-cyl','India Mark III (VLOM) cylinder body (65mm)','इंडिया मार्क III (VLOM) सिलेंडर बॉडी (65mm)']].forEach(([rk,e,h])=>P(rk,'hp','',e,h,{hsn:'8413',grade:'FG 200'}));
+ const T=(rk,name,nameHi,hsn)=>R.trade.push({rk,name,nameHi,trade:1,owner:'own',fam:'trade',rateUnit:'pc',pieceKg:0,pcsPerBox:1,hsn,gst:18});
+ T('nutbolt','Nut bolt','नट-बोल्ट','7318');T('rring','Rubber ring','रबर रिंग','4016');T('rflange','Rubber flange','रबर फ़्लैंज','4016');
+ const M=(rk,name,type,o)=>R.machines.push(Object.assign({rk,name,type,serviceDays:90,lastService:today()},o||{}));
+ M('cup','Kapola 21"','cupola',{serviceDays:30});M('tum','Tumbler','tumbler',{serviceDays:60});M('blast','Sand blast','blast',{serviceDays:60});M('gr','Grinder','grinder',{serviceDays:45});
+ M('pata','Pata','other');M('box','Moulding box','other',{serviceDays:''});M('pd','Pattern & die','other',{serviceDays:''});M('kanta','Kanta','kanta',{serviceDays:180});
+ return R}
+const OLD_ITEMS=['MS scrap','Ferro-silicon','Ferro-manganese','Moulding sand','Bentonite','Grinding wheel','Refractory bricks','Diesel','Safety gloves'];
+const RK_OLD={ci:['CI scrap'],pig:['Pig iron'],ret:['Foundry returns (runner/riser)'],coal:['Coke'],lime:['Limestone']};
+function realRecipe(ids){return[{id:'r1',name:L('नॉर्मल चार्ज','Normal charge'),lines:[['ret',85],['ci',150],['pig',65],['coal',36],['lime',11]].filter(([k])=>ids[k]).map(([k,kg])=>({item_id:ids[k],kg}))}]}
+/* makes sure the real masters exist; never touches anything that already has entries */
+function ensureReal(){const c=co(),cid=c.id,now=new Date().toISOString(),R=realList();let ch=0;
+ const add=(col,o)=>{const id='rk_'+col.slice(0,2)+'_'+o.rk;const ex=(S[col]||[]).find(r=>r.id===id);if(ex){if(ex.deleted)return ex;return ex}const r=Object.assign({id,company_id:cid,created_at:now,active:true},o);(S[col]=S[col]||[]).push(r);ch++;return r};
+ const used=id=>(S.stockTx||[]).some(t=>!t.deleted&&t.item_id===id)||(S.purchases||[]).some(p=>!p.deleted&&(p.lines||[]).some(l=>l.item_id===id))||(S.reqs||[]).some(q=>!q.deleted&&q.item_id===id);
+ const ids={};
+ R.items.forEach(o=>{let ex=(S.items||[]).find(i=>!i.deleted&&i.company_id===cid&&(i.rk===o.rk||(RK_OLD[o.rk]||[]).includes(i.name)));
+  if(ex){if(ex.rk!==o.rk||ex.name!==o.name){Object.assign(ex,{rk:o.rk,name:o.name,nameHi:o.nameHi,role:o.role});ex.updated_at=now;ch++}}else ex=add('items',o);ids[o.rk]=ex.id});
+ (S.items||[]).forEach(i=>{if(!i.deleted&&i.company_id===cid&&OLD_ITEMS.includes(i.name)&&!used(i.id)){i.deleted=true;i.updated_at=now;ch++}});
+ const live=new Set((S.items||[]).filter(i=>!i.deleted).map(i=>i.id));
+ if(!(c.recipes||[]).length||(c.recipes||[]).some(r=>(r.lines||[]).some(l=>!live.has(l.item_id)))){c.recipes=realRecipe(ids);ch++}
+ {const old=(S.products||[]).find(p=>p.id==='rk_pr_hp'&&!p.deleted);if(old&&!(S.moulds||[]).some(x=>!x.deleted&&x.product_id===old.id)&&!['orders','invoices','enquiries'].some(c=>(S[c]||[]).some(x=>!x.deleted&&(x.product_id===old.id||(x.lines||[]).some(l=>l.product_id===old.id))))){old.deleted=true;old.updated_at=now;ch++}}
+ R.products.concat(R.trade).forEach(o=>add('products',o));
+ if(!(S.machines||[]).some(m=>!m.deleted&&m.company_id===cid&&!m.sample))R.machines.forEach(o=>add('machines',o));
+ return ch}
+
 function seed(){
  const T=today(),D=n=>addDays(T,n),c='c1',now=new Date().toISOString();
  let rs=11;const rnd=()=>{rs=(rs*9301+49297)%233280;return rs/233280},ri=(a,b)=>Math.floor(a+rnd()*(b-a+1));
- S={meta:{v:6,hiN:1,dayB:1,dayP:1,seededOn:T},companies:[{id:c,name:'Shri Sanwariya Industries',plan:'free',address:'Shambhupura, near Jatawali Industrial Area, Jaipur, Rajasthan 303806',state:'Rajasthan',phone:'7568448855',email:'shrisanwariyaindustries7@gmail.com',web:'shrisanwariyaindustries.com',gstin:'',floorCap:320,crew:{name:'शंकर (भट्टी ठेका)',fixed:3000,people:6,rate:60,rent:500},recipes:[],th:{ratioGood:8,ratioBad:6.5,lossGood:6,lossBad:9,rejGood:5,rejBad:10,yieldGood:62,yieldBad:52}}],
+ S={meta:{v:6,hiN:1,dayB:1,dayP:1,real1:1,real2:1,seededOn:T},companies:[{id:c,name:'Shri Sanwariya Industries',plan:'free',address:'Shambhupura, near Jatawali Industrial Area, Jaipur, Rajasthan 303806',state:'Rajasthan',phone:'7568448855',email:'shrisanwariyaindustries7@gmail.com',web:'shrisanwariyaindustries.com',gstin:'',floorCap:320,crew:{name:'शंकर (भट्टी ठेका)',fixed:3000,people:6,rate:60,rent:500},recipes:[],th:{ratioGood:8,ratioBad:6.5,lossGood:6,lossBad:9,rejGood:5,rejBad:10,yieldGood:62,yieldBad:52}}],
   users:[],parties:[],items:[],stockTx:[],products:[],workers:[],moulds:[],heats:[],orders:[],plans:[],accounts:[],invoices:[],purchases:[],payments:[],expenses:[],notes:[],enquiries:[],attendance:[],wtx:[],fettle:[],machines:[],mlog:[],meter:[],tests:[],sand:[],complaints:[],docs:[],ppe:[],incidents:[],reqs:[],loans:[],lpay:[],capital:[],assets:[],audit:[]};
  const P=(col,o)=>{const r=Object.assign({id:uid(),company_id:c,created_at:now,sample:true},o);S[col].push(r);return r};
  P('users',{name:'मालिक (Owner)',mobile:'7568448855',pin:'1234',role:'owner',perms:preset('owner'),active:true});
@@ -534,21 +572,9 @@ function seed(){
  P('users',{name:'सुपरवाइज़र',mobile:'9000000002',pin:'3333',role:'supervisor',perms:preset('supervisor'),active:true});
  P('users',{name:'स्टोर कीपर',mobile:'9000000003',pin:'4444',role:'store',perms:preset('store'),active:true});
  const it={};const I=(k,o)=>it[k]=P('items',o);
- I('ci',{name:'CI scrap',nameHi:'CI स्क्रैप',cat:'raw',unit:'kg',role:'metal',basketKg:30,rate:36,min:3000});
- I('pig',{name:'Pig iron',nameHi:'पिग आयरन',cat:'raw',unit:'kg',role:'metal',basketKg:25,rate:52,min:1500});
- I('ret',{name:'Foundry returns (runner/riser)',nameHi:'रनर-राइज़र (अपना स्क्रैप)',cat:'raw',unit:'kg',role:'returns',basketKg:30,rate:30,min:0});
- I('ms',{name:'MS scrap',nameHi:'MS स्क्रैप',cat:'raw',unit:'kg',role:'metal',basketKg:30,rate:40,min:300});
- I('fesi',{name:'Ferro-silicon',nameHi:'फ़ेरो-सिलिकॉन',cat:'raw',unit:'kg',role:'alloy',basketKg:0,rate:125,min:50});
- I('femn',{name:'Ferro-manganese',nameHi:'फ़ेरो-मैंगनीज़',cat:'raw',unit:'kg',role:'alloy',basketKg:0,rate:115,min:30});
- I('coke',{name:'Coke',nameHi:'कोक',cat:'raw',unit:'kg',role:'coke',basketKg:20,rate:45,min:800});
- I('lime',{name:'Limestone',nameHi:'चूना पत्थर',cat:'raw',unit:'kg',role:'flux',basketKg:10,rate:5,min:200});
- I('sand',{name:'Moulding sand',nameHi:'मोल्डिंग रेत',cat:'raw',unit:'kg',role:'other',basketKg:0,rate:1.5,min:5000});
- I('bent',{name:'Bentonite',nameHi:'बेंटोनाइट',cat:'raw',unit:'kg',role:'other',basketKg:0,rate:12,min:300});
- I('wheel',{name:'Grinding wheel',nameHi:'ग्राइंडिंग व्हील',cat:'store',unit:'pcs',role:'other',basketKg:0,rate:180,min:10});
- I('brick',{name:'Refractory bricks',nameHi:'रिफ्रैक्ट्री ईंट',cat:'store',unit:'pcs',role:'other',basketKg:0,rate:65,min:50});
- I('diesel',{name:'Diesel',nameHi:'डीज़ल',cat:'store',unit:'L',role:'other',basketKg:0,rate:92,min:50});
- I('gloves',{name:'Safety gloves',nameHi:'सेफ़्टी दस्ताने',cat:'store',unit:'pair',role:'other',basketKg:0,rate:60,min:20});
- S.companies[0].recipes=[{id:'r1',name:'नॉर्मल चार्ज (FG 200)',lines:[{item_id:it.ret.id,kg:85},{item_id:it.ci.id,kg:140},{item_id:it.pig.id,kg:60},{item_id:it.ms.id,kg:10},{item_id:it.fesi.id,kg:3.5},{item_id:it.femn.id,kg:1.8},{item_id:it.coke.id,kg:36},{item_id:it.lime.id,kg:11}]},{id:'r2',name:'ज़्यादा पिग (FG 260)',lines:[{item_id:it.ret.id,kg:70},{item_id:it.ci.id,kg:110},{item_id:it.pig.id,kg:110},{item_id:it.fesi.id,kg:4},{item_id:it.femn.id,kg:2.5},{item_id:it.coke.id,kg:35},{item_id:it.lime.id,kg:11}]}];
+ const RL=realList(),RI=k=>Object.assign({},RL.items.find(x=>x.rk===k));const dr={ci:[36,3000],pig:[52,1500],ret:[30,0],coal:[45,800],lime:[5,200]};
+ ['ci','pig','ret','coal','lime'].forEach(k=>{const o=RI(k);o.id='rk_it_'+k;o.rate=dr[k][0];o.min=dr[k][1];I(k==='coal'?'coke':k,o)});
+ S.companies[0].recipes=[{id:'r1',name:'नॉर्मल चार्ज',lines:[{item_id:it.ret.id,kg:85},{item_id:it.ci.id,kg:150},{item_id:it.pig.id,kg:65},{item_id:it.coke.id,kg:36},{item_id:it.lime.id,kg:11}]},{id:'r2',name:'ज़्यादा पिग',lines:[{item_id:it.ret.id,kg:70},{item_id:it.ci.id,kg:120},{item_id:it.pig.id,kg:110},{item_id:it.coke.id,kg:35},{item_id:it.lime.id,kg:11}]}];
  const pt={};const PA=(k,o)=>pt[k]=P('parties',Object.assign({state:'Rajasthan',terms:30,creditLimit:0,opening:0},o));
  PA('shiv',{type:'customer',name:'Shiv Pipe Fittings',city:'Jaipur',phone:'9000011111',contact:'Ramkishan ji',creditLimit:500000,terms:30});
  PA('bal',{type:'customer',name:'Balaji Pumps',city:'Ahmedabad',state:'Gujarat',phone:'9000022222',contact:'Mehul bhai',creditLimit:800000,terms:45});
@@ -558,13 +584,16 @@ function seed(){
  PA('mah',{type:'supplier',name:'Mahadev Scrap Traders',city:'Jaipur',phone:'9000066666',supplies:'CI scrap, MS scrap'});
  PA('coke',{type:'supplier',name:'Rajputana Coke Suppliers',city:'Jaipur',phone:'9000077777',supplies:'Coke, pig iron'});
  PA('amb',{type:'supplier',name:'Ambika Minerals',city:'Bikaner',phone:'9000088888',supplies:'Sand, bentonite, limestone'});
- const pr={};const PR=(k,o)=>pr[k]=P('products',Object.assign({owner:'own',condition:'good',location:'Rack A',grade:'FG 200',rateUnit:'kg'},o));
- PR('col',{name:'CI pipe collar 4"',nameHi:'CI पाइप कॉलर 4"',patternNo:'P-101',dayPcs:40,_db:10,pcsPerBox:4,pieceKg:2.2,bunchKg:11.5,boxRate:22,saleRate:92});
- PR('fl',{name:'Flange 6"',nameHi:'फ़्लैंज 6"',patternNo:'P-102',dayPcs:16,_db:8,pcsPerBox:2,pieceKg:5.5,bunchKg:14,boxRate:26,saleRate:95});
- PR('pul',{name:'V-pulley 8"',nameHi:'V-पुली 8"',patternNo:'P-103',dayPcs:8,_db:8,pcsPerBox:1,pieceKg:9,bunchKg:13,boxRate:28,saleRate:98,location:'Rack B'});
- PR('pump',{name:'Pump body 2"',nameHi:'पंप बॉडी 2"',patternNo:'BP-07',dayPcs:6,_db:6,owner:'party',party_id:pt.bal.id,pcsPerBox:1,pieceKg:14,bunchKg:19.5,boxRate:40,saleRate:1400,rateUnit:'pc',grade:'FG 260',location:'Party rack'});
- PR('ring',{name:'Coupling ring',nameHi:'कपलिंग रिंग',patternNo:'P-104',dayPcs:60,_db:10,pcsPerBox:6,pieceKg:0.9,bunchKg:7.4,boxRate:20,saleRate:105});
- PR('mot',{name:'Motor body 1HP',nameHi:'मोटर बॉडी 1HP',patternNo:'KM-02',dayPcs:5,_db:5,owner:'party',party_id:pt.kri.id,pcsPerBox:1,pieceKg:22,bunchKg:29,boxRate:45,saleRate:2200,rateUnit:'pc',grade:'FG 200',location:'Party rack'});
+ const pr={};const RP=rk=>RL.products.concat(RL.trade).find(x=>x.rk===rk);const PR=(k,rk,o)=>{const b=RP(rk);pr[k]=P('products',Object.assign({},b,{id:'rk_pr_'+rk,condition:'good',location:'Rack A',grade:'FG 200',rateUnit:'kg'},o))};
+ PR('col','ac-100-10',{patternNo:'AC-100',dayPcs:40,pcsPerBox:4,pieceKg:2.2,bunchKg:11.5,saleRate:92});
+ PR('fl','pvc-110-long',{patternNo:'PV-110',dayPcs:16,pcsPerBox:2,pieceKg:5.5,bunchKg:14,saleRate:95});
+ PR('pul','di-150-long',{patternNo:'DI-150',dayPcs:8,pcsPerBox:1,pieceKg:9,bunchKg:13,saleRate:98,location:'Rack B'});
+ PR('pump','hp-m2-cyl',{patternNo:'HP-07',dayPcs:6,owner:'party',party_id:pt.bal.id,pcsPerBox:1,pieceKg:14,bunchKg:19.5,saleRate:1400,rateUnit:'pc',grade:'FG 260',location:'Party rack'});
+ PR('ring','hdpe-90-short',{patternNo:'HD-90',dayPcs:60,pcsPerBox:6,pieceKg:0.9,bunchKg:7.4,saleRate:105});
+ PR('mot','difit',{patternNo:'DF-02',dayPcs:5,owner:'party',party_id:pt.kri.id,pcsPerBox:1,pieceKg:22,bunchKg:29,saleRate:2200,rateUnit:'pc',location:'Party rack'});
+ RL.products.forEach(b=>{if(S.products.some(p=>p.rk===b.rk))return;const sz=+b.size||0;let kg=b.fam==='ac'?1.2+sz*.07*(1+(+b.rk.split('-')[2]-10)/40):b.fam==='pvc'||b.fam==='hdpe'?(.8+sz*.045)*(b.rk.endsWith('short')?.75:1):b.fam==='di'?1.5+sz*.08:6;kg=Math.round(kg*10)/10;const pc=kg<3?4:kg<8?2:1;
+  P('products',Object.assign({},b,{id:'rk_pr_'+b.rk,pieceKg:kg,pcsPerBox:pc,bunchKg:Math.round(kg*pc*1.3*2)/2,dayPcs:Math.max(4,Math.round(90/kg)),saleRate:92,location:'Rack A'}))});
+ RL.trade.forEach(b=>P('products',Object.assign({},b,{id:'rk_pr_'+b.rk,saleRate:b.rk==='nutbolt'?18:b.rk==='rring'?35:60})));
  const wk={};const W=(k,o)=>wk[k]=P('workers',Object.assign({active:true,contractor:false},o));
  W('ram',{name:'रमेश',work:'moulder',pay:'haazri',rate:700});W('sur',{name:'सुरेश',work:'moulder',pay:'haazri',rate:700});W('muk',{name:'मुकेश',work:'moulder',pay:'haazri',rate:700});W('raj',{name:'राजू',work:'moulder',pay:'haazri',rate:700});
  W('sha',{name:'शंकर (भट्टी ठेका)',work:'furnace',pay:'contract',contractor:true});W('gop',{name:'गोपाल',work:'fettler',pay:'daily'});
@@ -577,10 +606,10 @@ function seed(){
  O({no:`SO-${fyc}-005`,date:D(-2),party_id:pt.mar.id,type:'sale',due:D(14),lines:[{product_id:pr.fl.id,qty:300,rate:95,unit:'kg'}]});
  // purchases
  const IN=(d,k,q,bill,sup,veh,bno)=>P('stockTx',{date:D(d),item_id:it[k].id,qty:q,billQty:bill,type:'in',party_id:sup?pt[sup].id:'',rate:it[k].rate,vehicle:veh||'',billNo:bno||'',note:''});
- IN(-16,'ci',18000,18150,'mah','RJ14 GB 2231','MS/441');IN(-16,'ms',1200,1200,'mah','RJ14 GB 2231','MS/441');IN(-16,'pig',6500,6500,'coke','RJ14 GC 9012','RC/88');
- IN(-16,'coke',2300,2340,'coke','RJ14 GC 9012','RC/88');IN(-16,'lime',900,900,'amb','RJ07 CA 1102','AM/19');IN(-16,'sand',25000,25000,'amb','RJ07 CA 1102','AM/19');IN(-16,'bent',1200,1200,'amb','','AM/19');
- IN(-16,'fesi',450,450,'coke','','RC/88');IN(-16,'femn',300,300,'coke','','RC/88');IN(-16,'ret',1500,1500,'','','');
- IN(-16,'wheel',40,40,'','','');IN(-16,'brick',300,300,'','','');IN(-16,'diesel',200,200,'','','');IN(-16,'gloves',60,60,'','','');
+ IN(-16,'ci',18000,18150,'mah','RJ14 GB 2231','MS/441');IN(-16,'pig',6500,6500,'coke','RJ14 GC 9012','RC/88');
+ IN(-16,'coke',2300,2340,'coke','RJ14 GC 9012','RC/88');IN(-16,'lime',900,900,'amb','RJ07 CA 1102','AM/19');
+ IN(-16,'ret',1500,1500,'','','');
+ 
  IN(-6,'coke',1500,1525,'coke','RJ14 GC 9012','RC/97');IN(-6,'ci',9000,9080,'mah','RJ14 GB 2231','MS/470');
  // campaigns: moulding over 2 days, then one melt day
  const plan=[[pr.col,pr.fl,pr.pump,pr.mot],[pr.col,pr.pump,pr.mot,pr.fl],[pr.pul,pr.col,pr.mot,pr.ring],[pr.ring,pr.pump,pr.pul,pr.mot],[pr.fl,pr.ring,pr.pul,pr.pump]];
@@ -604,7 +633,7 @@ function seed(){
  mws.forEach((w,wi)=>{const p=[pr.col,pr.pump,pr.mot,pr.fl][wi],tg=ri(24,30),pl=P('plans',{date:T,worker_id:w.id,product_id:p.id,order_id:ordFor(p),target:tg,done:0,mould_id:''});if(wi<2){const mo=P('moulds',{date:T,product_id:p.id,order_id:ordFor(p),worker_id:w.id,boxes:tg-wi,note:'',plan_id:pl.id});pl.done=mo.boxes;pl.mould_id=mo.id}});
  // ---- phase 2 sample data ----
  const C0=S.companies[0];Object.assign(C0,{invPrefix:'SSI',gstDefault:18,hsnDefault:'7325',bankName:'',acNo:'',ifsc:'',branch:'',terms:'1. Goods once sold will not be taken back without our consent.\n2. Interest @18% p.a. on payments delayed beyond the agreed period.\n3. Subject to Jaipur jurisdiction.'});
- S.products.forEach(p=>{p.gst=18;p.hsn=['col','fl'].some(k=>pr[k].id===p.id)?'7307':'7325'});
+ S.products.forEach(p=>{p.gst=18;p.hsn=p.hsn||'7307'});
  const ac={cash:P('accounts',{name:'कैश (नकद)',type:'cash',opening:150000}),bank:P('accounts',{name:'बैंक खाता (सैंपल)',type:'bank',opening:900000,acNo:'',ifsc:''})};
  const groups={};S.stockTx.filter(t=>t.type==='in'&&t.party_id&&t.billNo).forEach(t=>{const k=t.party_id+'|'+t.billNo;(groups[k]=groups[k]||[]).push(t)});
  Object.values(groups).forEach(ts=>{const t0=ts[0];const pu=P('purchases',{date:t0.date,party_id:t0.party_id,billNo:t0.billNo,vehicle:t0.vehicle,status:'received',freight:'',lines:ts.map(t=>({item_id:t.item_id,qty:t.qty,billQty:t.billQty,rate:t.rate,gst:18}))});ts.forEach(t=>{t.ref=pu.id;t.pur=true})});
@@ -640,7 +669,7 @@ function seed(){
  WT(-15,wk.ram,'advance',2000,'cash');WT(-8,wk.ram,'pay',5000,'cash','Hafta');WT(-8,wk.sur,'pay',4500,'cash','Hafta');WT(-8,wk.muk,'pay',4000,'cash','Hafta');WT(-10,wk.raj,'advance',3000,'cash','Ghar ka kaam');WT(-8,wk.san,'pay',3150,'cash','Hafta');WT(-8,wk.pap,'pay',2700,'cash','Hafta');WT(-12,wk.mun,'advance',5000,'bank');WT(-1,wk.gop,'pay',2500,'cash');WT(-5,wk.kam,'bonus',500,'','Achha kaam');
  S.heats.forEach(h=>{const by={};h.pours.forEach(p=>{const m=S.moulds.find(x=>x.id===p.mould_id);by[m.product_id]=(by[m.product_id]||0)+p.good});Object.entries(by).forEach(([pid,pcs],i)=>{const p=S.products.find(x=>x.id===pid);P('fettle',{date:addDays(h.date,1)>T?T:addDays(h.date,1),worker_id:(i%2?wk.kam:wk.gop).id,product_id:pid,pcs,rate:p.fettleRate||0})})});
  const MC=(o)=>P('machines',Object.assign({serviceDays:90,lastService:D(-30)},o));
- const mc={cup:MC({name:'Cupola (24")',type:'cupola',serviceDays:30,lastService:D(-26)}),blo:MC({name:'Blower 15HP',type:'blower',serviceDays:60,lastService:D(-20)}),mul:MC({name:'Sand muller',type:'muller',serviceDays:30,lastService:D(-29)}),g1:MC({name:'Grinder 1',type:'grinder',serviceDays:45,lastService:D(-20)}),g2:MC({name:'Grinder 2',type:'grinder',serviceDays:45,lastService:D(-44)}),kan:MC({name:'Weighbridge 30T',type:'kanta',serviceDays:180,lastService:D(-60),calibDue:D(10)}),dg:MC({name:'Generator 62.5 kVA',type:'dg',serviceDays:60,lastService:D(-15)}),hoi:MC({name:'Chain hoist 2T',type:'hoist',serviceDays:90,lastService:D(-50)})};
+ const mc={};RL.machines.forEach(o=>mc[o.rk]=MC(Object.assign({},o,{id:'rk_ma_'+o.rk,lastService:D(-20-Object.keys(mc).length*5)},o.rk==='kanta'?{calibDue:D(10)}:{})));mc.blo=mc.tum;mc.mul=mc.blast;mc.g2=mc.gr;
  P('mlog',{machine_id:mc.blo.id,kind:'breakdown',date:D(-4),hours:3.5,cost:3800,note:'Motor rewinding'});P('mlog',{machine_id:mc.cup.id,kind:'service',date:D(-26),cost:6500,note:'Lining repair, refractory bricks'});P('mlog',{machine_id:mc.mul.id,kind:'service',date:D(-29),cost:1200,note:'Greasing, blade check'});P('mlog',{machine_id:mc.g2.id,kind:'breakdown',date:D(-9),hours:6,cost:950,note:'Switch kharab'});
  let kwh=48210;for(let k=-15;k<=0;k++){const melt=S.heats.some(h=>h.date===D(k));kwh+=melt?ri(380,460):ri(120,180);P('meter',{date:D(k),kwh,dgHours:melt&&rnd()>.6?ri(1,3):'',dgLitres:''})}
  S.heats.forEach((h,i)=>{const bad=h.notes&&h.notes.includes('geeli');P('tests',{date:addDays(h.date,1)>T?T:addDays(h.date,1),heat_id:h.id,grade:'FG 200',C:bad?3.58:+(3.3+rnd()*.15).toFixed(2),Si:bad?2.35:+(2+rnd()*.2).toFixed(2),Mn:+(.6+rnd()*.15).toFixed(2),S:+(.08+rnd()*.03).toFixed(3),P:+(.12+rnd()*.05).toFixed(2),hardness:bad?172:ri(185,215),tensile:bad?192:ri(205,240),lab:'Jaipur Metal Testing Lab'})});
@@ -658,13 +687,13 @@ function seed(){
  RQ(0,sup,{what:'Grinding wheel 7" (cutting)',qty:20,unit:'pcs',urgency:'today',reason:'Purane khatam, fettling ruk rahi hai'});
  RQ(-1,sup,{what:'Ladle lining clay',qty:200,unit:'kg',reason:'Agli bhatti se pehle'});
  const poC=S.purchases.find(p=>p.status==='ordered');RQ(-2,stk,{item_id:it.coke.id,qty:3000,unit:'kg',reason:'Coke kam hai',status:'ordered',approved_by:own.id,purchase_id:poC?poC.id:''});
- RQ(-9,stk,{item_id:it.gloves.id,qty:40,unit:'pair',reason:'Safety',status:'received',approved_by:own.id});
+ RQ(-9,stk,{item_id:it.lime.id,qty:500,unit:'kg',reason:'Chuna khatam',status:'received',approved_by:own.id});
  RQ(-6,sup,{what:'Naya blower belt',qty:2,unit:'pcs',status:'rejected',note:'Purana abhi theek hai, spare rakha hai'});
  const ln=P('loans',{name:'SBI machine loan',principal:1500000,rate:9.5,months:60,start:D(-125),emiDay:5,account_id:ac.bank.id});ln.emi=Math.round(emiCalc(1500000,9.5,60));
  const[sy,sm]=D(-125).split('-').map(Number);for(let k=1;k<=4;k++){const d=dstr(new Date(sy,sm-1+k,5));if(d<=T)P('lpay',{loan_id:ln.id,date:d,amount:ln.emi,account_id:ac.bank.id})}
  P('capital',{date:D(-3),partner:'मालिक',kind:'out',amount:20000,account_id:ac.cash.id,note:'Ghar kharch'});
  const AS=(name,cost,d,mcid)=>P('assets',{name,cost,date:D(d),rate:15,machine_id:mcid||''});
- AS('Cupola furnace 24"',650000,-130,mc.cup.id);AS('Blower 15HP',180000,-130,mc.blo.id);AS('Sand muller',220000,-130,mc.mul.id);AS('Generator 62.5 kVA',450000,-120,mc.dg.id);AS('Weighbridge 30T',380000,-140,mc.kan.id);AS('Grinders (2)',60000,-100);
+ AS('Kapola 21"',650000,-130,mc.cup.id);AS('Tumbler',180000,-130,mc.tum.id);AS('Sand blast',220000,-130,mc.blast.id);AS('Kanta',380000,-140,mc.kanta.id);AS('Grinder',60000,-100,mc.gr.id);AS('Moulding box',150000,-100,mc.box.id);
 }
 
 /* ============ UI shell ============ */
@@ -715,7 +744,7 @@ function closeSheet(){$('#sheet').hidden=true;$('#sheetIn').innerHTML='';setTime
 $('#sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet()});
 const PICK=new Set(['party_id','worker_id','product_id','item_id','ret_product_id','core_product','machine_id']);
 const AUTO_MORE=new Set(['note','photo','vehicle','billNo','driver','transporter','freight','poNo','ewb','irn','gstAmt','paidTo','utr','uan','esic','aadhaar','pan','contact','lab','lostReason','notes','make','remind','gstin','address','state','creditLimit','terms','opening','supplies','nameHi','joinDate','contractorName','contractor','hsn','gst','fettleRate','grade','location','condition','basketKg','min','firstAid','injury','daysOff','action','core_product','validity','followUp','weightKg','boxRate']);
-const isPick=f=>f.type==='party'||(f.type==='select'&&PICK.has(f.k)&&f.opts&&f.opts.length>1&&f.opts.length<=120);
+const isPick=f=>f.type==='party'||(f.type==='select'&&PICK.has(f.k)&&f.opts&&f.opts.length>1&&f.opts.length<=600);
 const recentIds=k=>{try{return JSON.parse(localStorage.getItem('dh_rc_'+k)||'[]')}catch(e){return[]}};
 const pushRecent=(k,id)=>{try{const a=recentIds(k).filter(x=>x!==id);a.unshift(id);localStorage.setItem('dh_rc_'+k,JSON.stringify(a.slice(0,8)))}catch(e){}};
 const pickOpts=f=>{const rc=recentIds(f.k);if(f.k==='party_id')f={...f,opts:f.opts.filter(o=>o[0]==='own'||party(o[0]).active!==false)};if(/product/.test(f.k))f={...f,opts:f.opts.filter(o=>prod(o[0]).active!==false)};if(f.type==='party'&&!rc.length)return f.opts;return[...f.opts].sort((a,b)=>{const x=rc.indexOf(String(a[0])),y=rc.indexOf(String(b[0]));return(x<0?99:x)-(y<0?99:y)})};
@@ -1117,7 +1146,7 @@ function linkSheet(){formSheet({title:L('इस फ़ोन को ऑनला
 async function syReplaceFromServer(loginId){const keep=S.meta;const comp=SY.sess().company;S={meta:keep};['companies','users'].forEach(c=>S[c]=[]);SY.h={};SY.cur='';SY.bcur='';sySave();
  toast(L('ऑनलाइन से ला रहे हैं…','Fetching online data…'));
  try{await syPull();(S.companies||[]).length||S.companies.push({id:comp,name:'Company',th:{ratioGood:8,lossGood:7,rejGood:5,yieldGood:60},floorCap:300,recipes:[]});
-  ['parties','items','stockTx','products','workers','moulds','heats','orders','plans'].forEach(c=>S[c]=S[c]||[]);persist();await syPhotos().catch(()=>{});
+  ['parties','items','stockTx','products','workers','moulds','heats','orders','plans'].forEach(c=>S[c]=S[c]||[]);if(ensureReal())syKick&&syKick();S.meta.real1=1;persist();await syPhotos().catch(()=>{});
   const lu=loginId&&S.users.find(u=>u.id===loginId&&!u.deleted);if(lu){U=lu;prefs.set('mobile',lu.mobile);prefs.set('uid',lu.id);S.meta.fresh=S.meta.fresh||today();persist();go('home');toast(L('डेटा आ गया ✓','Data received ✓'))}else{U=null;prefs.set('mobile','');render();toast(L('डेटा आ गया ✓ — अब अपने मोबाइल और PIN से लॉगिन करें','Data received ✓ — now log in with your mobile and PIN'))}}
  catch(e){if(loginId)SY.setSess(null);toast(L('डेटा नहीं आया, इंटरनेट देखें','Could not fetch, check internet'));render()}}
 function unlinkPhone(){confirmBox(L('इस फ़ोन को ऑनलाइन से हटाएँ? फ़ोन का डेटा रहेगा पर दूसरे फ़ोन से नहीं मिलेगा।','Unlink this phone? Data stays here but no longer syncs.'),()=>{closeSheet();SY.setSess(null);syBadge();render()},null,L('हाँ, हटाओ','Yes, unlink'))}
@@ -1148,7 +1177,7 @@ function firstSetup(){formSheet({title:L('पहली बार शुरू �
    const s=SY.sess();s.company=m[0].company_id;SY.setSess(s);
    const any=await sbFetch(`records?select=id&company_id=eq.${encodeURIComponent(s.company)}&limit=1`);
    if(any&&any.length){toast(L('कंपनी पहले से चालू है — डेटा ला रहे हैं','Company already set up — fetching data'));await syReplaceFromServer();return}
-   doFresh(v);syncCols().forEach(k=>{S[k]=(S[k]||[]).filter(r=>r&&!r.deleted)});S.audit=[];persist();SY.h={};SY.cur='';sySave();await syncNow();render();toast(L('तैयार ✓ — अब अपना असली डेटा भरें','Ready ✓ — now enter your real data'))}
+   doFresh(v);syncCols().forEach(k=>{S[k]=(S[k]||[]).filter(r=>r&&!r.deleted)});S.items.forEach(i=>{i.rate='';i.min=''});ensureReal();S.meta.real1=1;S.meta.real2=1;S.audit=[];persist();SY.h={};SY.cur='';sySave();await syncNow();render();toast(L('तैयार ✓ — अब अपना असली डेटा भरें','Ready ✓ — now enter your real data'))}
    catch(e){SY.setSess(null);toast(/invalid|credentials|400/i.test(String(e.message))?L('ईमेल या पासवर्ड गलत है','Wrong email or password'):L('इंटरनेट नहीं मिला, फिर कोशिश करें','No internet, try again'))}})()}})}
 
 /* ============ moulding plan (who makes what) ============ */
@@ -1161,7 +1190,7 @@ const hzT=v=>{const t=Math.round(v*10)/10;return t===1?L('1 हाज़री',
 const openPlans=()=>DB.all('plans').filter(p=>!p.closed);
 const pDone=p=>+p.done||0;
 function closeRound(heatId){openPlans().forEach(p=>DB.save('plans',{id:p.id,closed:1,heat_id:heatId||''}))}
-function planReq(){const out=[];const op=openPlans();DB.all('orders').forEach(o=>{const p=orderProg(o);if(p.status==='closed')return;p.lines.forEach(l=>{const pr=prod(l.product_id),ppb=+pr.pcsPerBox||1;
+function planReq(){const out=[];const op=openPlans();DB.all('orders').forEach(o=>{const p=orderProg(o);if(p.status==='closed')return;p.lines.forEach(l=>{const pr=prod(l.product_id),ppb=+pr.pcsPerBox||1;if(pr.trade)return;
  const planned=sum(op.filter(x=>x.order_id===o.id&&x.product_id===l.product_id),x=>Math.max(0,(+x.target||0)-pDone(x)))*ppb;
  const rem=(+l.qty||0)-Math.min(+l.qty||0,l.made)-l.floor-planned;if(rem>0)out.push({o,l,pr,rem,need:Math.ceil(rem/ppb)})})});
  return out.sort((a,b)=>(a.o.due||'')<(b.o.due||'')?-1:1)}
@@ -1230,7 +1259,7 @@ function mouldForm(rec){const last=DB.all('moulds').filter(x=>x.created_by===U.i
  const edit=!rec||can('mould',2);
  formSheet({title:rec?L('साँचा बदलो','Edit moulding'):L('आज का प्रोडक्शन — साँचे बने','Today\'s production — moulds made'),icon:'box',rec:r,
   fields:[{k:'date',type:'date',label:L('तारीख','Date')},{k:'worker_id',type:'select',label:L('किसने बनाए','Made by'),req:1,blank:'—',opts:DB.all('workers').filter(w=>w.active&&w.work==='moulder').map(w=>[w.id,w.name])},
-   {k:'product_id',type:'select',label:L('कौन सा पैटर्न / प्रोडक्ट','Pattern / product'),req:1,blank:'—',opts:DB.all('products').map(p=>[p.id,`${nm(p)} (${p.patternNo||''})`])},
+   {k:'product_id',type:'select',label:L('कौन सा पैटर्न / प्रोडक्ट','Pattern / product'),req:1,blank:'—',opts:DB.all('products').filter(p=>!p.trade).map(p=>[p.id,`${nm(p)}${p.patternNo?` (${p.patternNo})`:''}`])},
    {k:'order_id',type:'select',more:1,label:L('किस ऑर्डर के लिए','For which order'),blank:L('अपने आप — सबसे पहले डिलीवरी वाला ऑर्डर','Automatic — earliest due order'),opts:[['stock',L('स्टॉक के लिए','For stock')]].concat(DB.all('orders').filter(o=>orderProg(o).status!=='closed').map(o=>[o.id,`${o.no} · ${party(o.party_id).name}`]))},
    {k:'boxes',type:'num',label:L('कितने साँचे (बॉक्स)','How many moulds (boxes)'),req:1},{k:'note',label:L('नोट','Note')}],
   onInput:v=>{const p=prod(v.product_id),b=num(v.boxes);const h=$('#h_boxes');if(h)h.textContent=p.id?`= ${N(b*(+p.pcsPerBox||1))} ${L('पीस','pcs')} · ${N(b*(+p.bunchKg||0))} kg ${L('मेटल लगेगा','metal needed')}${p.dayPcs?` · ${N(b*(+p.pcsPerBox||1)/p.dayPcs,2)} ${L('हाज़री','day')}`:''}`:''},
@@ -1262,7 +1291,7 @@ const ROLE_OPTS=()=>[['metal',L('मेटल (स्क्रैप/पिग)'
 function stockView(m){const tab=ctx.tab||'raw',q=(ctx.q||'').toLowerCase(),money=can('money'),ed=can('stock',2);
  const its=DB.all('items').filter(i=>i.cat===tab&&(!q||(i.name+' '+(i.nameHi||'')).toLowerCase().includes(q)));
  let body='';
- if(tab==='fg'){const P=DB.all('products').map(p=>{const made=fgFree(p.id);const res=sum(DB.all('orders').filter(o=>orderProg(o).status!=='closed'),o=>sum((o.lines||[]).filter(l=>l.product_id===p.id),l=>+l.qty||0));return{p,made,kg:made*(+p.pieceKg||0),res}});
+ if(tab==='fg'){const P=DB.all('products').filter(p=>p.active!==false).sort(famSort).map(p=>{const made=fgFree(p.id);const res=sum(DB.all('orders').filter(o=>orderProg(o).status!=='closed'),o=>sum((o.lines||[]).filter(l=>l.product_id===p.id),l=>+l.qty||0));return{p,made,kg:made*(+p.pieceKg||0),res}}).filter(x=>x.made||x.res);
   body=`<div class="card scroll"><table class="t stack"><thead><tr><th>${L('प्रोडक्ट','Product')}</th><th>${L('तैयार पीस (भेजना बाकी)','Ready pieces (not sent)')}</th><th>kg</th><th>${L('ऑर्डर में','On orders')}</th>${money?`<th>${L('कीमत','Value')}</th>`:''}</tr></thead><tbody>${P.map(x=>`<tr><td>${esc(nm(x.p))}</td><td>${N(x.made)}</td><td>${N(x.kg)}</td><td>${N(x.res)}</td>${money?`<td>${R(x.p.rateUnit==='pc'?x.made*(+x.p.saleRate||0):x.kg*(+x.p.saleRate||0))}</td>`:''}</tr>`).join('')}</tbody></table></div><p class="mut small">${L('बना माल − बिल से भेजा + वापस आया।','Made − dispatched on invoices + returned.')}</p>`}
  else{const tot=sum(its,i=>Math.max(0,stockOf(i.id))*(+i.rate||0));
   body=`${money?`<div class="kpi" style="margin-bottom:10px"><span>${L('इस माल की कुल कीमत','Total value of this stock')}</span><b>${R(tot)}</b></div>`:''}<div class="list">${its.map(i=>{const s=stockOf(i.id),u=avgUsePerHeat(i.id),hl=u?s/u:null,stt=hl!=null?(hl<1?'bad':hl<2?'warn':'ok'):(+i.min&&s<+i.min?'warn':'ok');
@@ -1370,20 +1399,42 @@ function savePartyV(v,rec,after){const g=(v.gstin||'').toUpperCase().trim();cons
  if(!rec){o.type='both';o.active=true}const saved=DB.save('parties',Object.assign(o,{id:rec?.id}));if(!rec&&after)after(saved);return saved}
 
 /* ============ products / patterns ============ */
-function productView(m){const q=(ctx.q||'').toLowerCase(),money=can('money');
- const ps=DB.all('products').filter(p=>p.active!==false).filter(p=>!q||(p.name+' '+(p.nameHi||'')+' '+(p.patternNo||'')).toLowerCase().includes(q));
+const famOf=p=>p.trade?'trade':(p.fam||'other');
+const famSort=(a,b)=>{const o=FAMS().map(x=>x[0]).concat('trade');return(o.indexOf(famOf(a))-o.indexOf(famOf(b)))||((+a.size||0)-(+b.size||0))||String(a.rk||a.name).localeCompare(String(b.rk||b.name))};
+function productView(m){const q=(ctx.q||'').toLowerCase(),money=can('money'),ed=can('product',2);const all=DB.all('products').filter(p=>p.active!==false);
+ const has=new Set(all.map(famOf));const tabs=[['',L('सब','All')]].concat(FAMS().filter(f=>has.has(f[0])).map(([k,t])=>[k,t.replace(/ के CID जॉइंट| CID जॉइंट|CID joints for /g,'').replace(/ पाइप| pipe/,'')]),has.has('trade')?[['trade',L('बाहर का माल','Bought-out')]]:[]);
+ const fam=ctx.fam||'';const ps=all.filter(p=>fam==='trade'?p.trade:!p.trade&&(!fam||famOf(p)===fam)).filter(p=>!q||(p.name+' '+(p.nameHi||'')+' '+(p.patternNo||'')).toLowerCase().includes(q)).sort(famSort);
+ const noWt=all.filter(p=>!p.trade&&!(+p.pieceKg>0)&&(!fam||famOf(p)===fam));
  const uses=id=>sum(DB.all('moulds').filter(x=>x.product_id===id),x=>+x.boxes);
- m.innerHTML=`<div class="row"><h1 class="grow">${ic('pattern')} ${L('पैटर्न / प्रोडक्ट','Patterns / products')}</h1>${can('product',2)?`<button class="btn" id="npr">${ic('plus')} ${L('नया पैटर्न','New pattern')}</button>`:''}</div>${filterBar(false)}
- <div class="list">${ps.map(p=>`<div class="li" data-id="${p.id}">${ic('pattern')}<div class="grow"><div class="t">${esc(nm(p))} <span class="mut small">${esc(p.patternNo||'')}</span></div><div class="s">${p.pcsPerBox} ${L('पीस/साँचा','pcs/mould')} · ${p.pieceKg} kg/${L('पीस','pc')} · ${L('साँचे में मेटल','metal per mould')} ${p.bunchKg} kg${p.bunchEst?` <b class="warn">(${L('अंदाज़ा — गुच्छा तौल कर भरो','estimate — weigh a bunch')})</b>`:''} · ${L('इस्तेमाल','used')} ${N(uses(p.id))} ${L('बार','times')}${money&&p.boxRate?` · ${R(p.boxRate)}/${L('साँचा','mould')}`:''}</div><div class="s">${p.owner==='party'?L('पार्टी का पैटर्न','Party pattern')+': '+esc(party(p.party_id).name||''):L('अपना पैटर्न','Own pattern')} · ${esc(p.location||'')} · ${p.condition==='repair'?`<span class="warn">${L('मरम्मत चाहिए','Needs repair')}</span>`:L('ठीक','Good')}</div></div></div>`).join('')||`<div class="empty">—</div>`}</div>`;
- wireFilter('product');$('#npr')&&($('#npr').onclick=()=>productForm());$$('.li[data-id]').forEach(e=>e.onclick=()=>productForm(DB.get('products',e.dataset.id)))}
+ m.innerHTML=`<div class="row"><h1 class="grow">${ic('pattern')} ${L('पैटर्न / माल','Patterns / goods')}</h1>${ed?(fam==='trade'?`<button class="btn" id="ntr">${ic('plus')} ${L('बाहर का माल','Bought-out item')}</button>`:`<button class="btn" id="npr">${ic('plus')} ${L('नया पैटर्न','New pattern')}</button>`):''}</div>
+ <div class="seg wrap" id="ftab" style="margin:8px 0">${tabs.map(([k,t])=>`<button type="button" data-v="${k}" class="${fam===k?'on':''}">${esc(t)}</button>`).join('')}</div>${filterBar(false)}
+ ${fam!=='trade'&&noWt.length&&ed?`<button type="button" class="al warn tap" id="wtGo" style="width:100%;margin:6px 0 10px">${ic('alert')}<span>${L(`${N(noWt.length)} पैटर्न का वज़न नहीं भरा — प्लान और मेटल का हिसाब इसी से बनेगा। एक साथ भरो`,`${N(noWt.length)} patterns have no weight — fill them in one go`)}</span><i class="alc">${ic('chev')}</i></button>`:''}
+ ${fam==='trade'?`<p class="mut small">${L('ये बाहर से ख़रीद कर बेचते हैं — "माल आया" में ख़रीदो, बिल में बेचो। भट्टी के प्लान में नहीं आते।','Bought and resold — buy in "Material in", sell on bills. Not part of moulding plans.')}</p>`:''}
+ <div class="list">${ps.map(p=>p.trade?`<div class="li" data-id="${p.id}">${ic('stack')}<div class="grow"><div class="t">${esc(nm(p))}</div><div class="s">${money&&p.saleRate?`${L('बिक्री','Sale')} ${R(p.saleRate)}/${L('नग','pc')} · `:''}HSN ${esc(p.hsn||'—')}</div></div><div style="text-align:right"><b style="font-size:20px">${N(fgFree(p.id))}</b><div class="mut small">${L('नग पड़े','pcs in stock')}</div></div></div>`
+  :`<div class="li" data-id="${p.id}">${ic('pattern')}<div class="grow"><div class="t">${esc(nm(p))} <span class="mut small">${esc(p.patternNo||'')}</span></div><div class="s">${+p.pieceKg>0?`${p.pcsPerBox} ${L('पीस/साँचा','pcs/mould')} · ${p.pieceKg} kg/${L('पीस','pc')}${p.dayPcs?` · ${p.dayPcs} ${L('पीस = 1 हाज़री','pcs = 1 day')}`:''}${p.bunchEst?` · <b class="warn">${L('गुच्छा अंदाज़न','bunch estimated')}</b>`:''}`:`<b class="warn">${L('वज़न भरना बाकी','Weight not filled')}</b>`}${uses(p.id)?` · ${L('इस्तेमाल','used')} ${N(uses(p.id))} ${L('बार','times')}`:''}</div>${p.owner==='party'||p.condition==='repair'?`<div class="s">${p.owner==='party'?L('पार्टी का पैटर्न','Party pattern')+': '+esc(party(p.party_id).name||''):''}${p.condition==='repair'?` <span class="warn">${L('मरम्मत चाहिए','Needs repair')}</span>`:''}</div>`:''}</div></div>`).join('')||`<div class="empty">—</div>`}</div>`;
+ wireFilter('product');$$('#ftab button').forEach(b=>b.onclick=()=>go('product',{fam:b.dataset.v}));
+ $('#npr')&&($('#npr').onclick=()=>productForm());$('#ntr')&&($('#ntr').onclick=()=>tradeForm());$('#wtGo')&&($('#wtGo').onclick=()=>wtFill(noWt));
+ $$('.li[data-id]').forEach(e=>e.onclick=()=>{const p=DB.get('products',e.dataset.id);p.trade?tradeForm(p):productForm(p)})}
+function wtFill(list){list=list.slice().sort(famSort);let shown=40;
+ const row=p=>`<div class="wtr" data-w="${p.id}"><b>${esc(nm(p))}</b><div class="wti"><label>${L('1 पीस kg','kg / pc')}<input inputmode="decimal" data-f="pieceKg" value="${esc(p.pieceKg||'')}"></label><label>${L('पीस/साँचा','pcs/mould')}<input inputmode="numeric" data-f="pcsPerBox" value="${esc(p.pcsPerBox||1)}"></label><label>${L('पीस = 1 हाज़री','pcs = 1 day')}<input inputmode="numeric" data-f="dayPcs" value="${esc(p.dayPcs||'')}"></label></div></div>`;
+ const draw=()=>{$('#wtl').innerHTML=list.slice(0,shown).map(row).join('')+(list.length>shown?`<button type="button" class="btn ghost" id="wtm">${L(`और ${list.length-shown} दिखाओ`,`Show ${list.length-shown} more`)}</button>`:'');$('#wtm')&&($('#wtm').onclick=()=>{keep();shown+=40;draw()})};
+ const vals={};const keep=()=>$$('#wtl [data-w]').forEach(r=>{const o=vals[r.dataset.w]=vals[r.dataset.w]||{};r.querySelectorAll('input').forEach(i=>o[i.dataset.f]=i.value)});
+ openSheet(`<h2>${ic('pattern')}${L('पैटर्न का वज़न भरो','Fill pattern weights')}</h2><p class="mut small">${L('जो पता है वही भरो, बाकी बाद में। जो साइज़ बनाते ही नहीं, उसे पैटर्न खोल कर "हटाओ" कर दो।','Fill what you know; leave the rest. Sizes you never make: open and delete.')}</p><div id="wtl"></div><div class="factions"><button type="button" class="btn ghost" id="wtc">${L('रद्द','Cancel')}</button><button type="button" class="btn big" id="wts">${ic('check')} ${L('सेव करो','Save')}</button></div>`,()=>{draw();$('#wtc').onclick=closeSheet;
+  $('#wts').onclick=()=>{keep();let n=0;Object.entries(vals).forEach(([id,o])=>{const p=DB.get('products',id);if(!p)return;const kg=num(o.pieceKg),pc=num(o.pcsPerBox)||1,dp=num(o.dayPcs);if(!kg&&!dp)return;const ch={};if(kg&&kg!==+p.pieceKg){ch.pieceKg=kg;if(!(+p.bunchKg>0)||p.bunchEst){ch.bunchKg=Math.round(kg*pc*1.4*2)/2;ch.bunchEst=1}}if(pc!==+p.pcsPerBox)ch.pcsPerBox=pc;if(dp&&dp!==+p.dayPcs)ch.dayPcs=dp;if(Object.keys(ch).length){DB.save('products',{id,...ch});n++}});closeSheet();render();toast(L(`${n} पैटर्न भर गए ✓`,`${n} patterns updated ✓`))}})}
+function tradeForm(rec){const ed=can('product',2),money=can('money');
+ formSheet({title:rec?nm(rec):L('बाहर से मंगाया माल','Bought-out item'),icon:'stack',rec:{...(rec||{hsn:'',gst:18}),name:rec?nm(rec):''},
+ fields:[{k:'name',label:L('नाम','Name'),req:1},...(money?[{k:'saleRate',type:'num',label:L('बिक्री रेट ₹ / नग','Sale rate ₹ / pc')}]:[]),...(rec?[]:[{k:'open',type:'num',label:L('अभी कितने नग पड़े हैं','How many in stock now'),step:10}]),{k:'hsn',more:1,label:L('HSN कोड','HSN code')},{k:'gst',type:'num',more:1,label:'GST %'}],
+ onSave:v=>{if(!ed)return false;const n=(v.name||'').trim();const o={trade:1,owner:'own',fam:'trade',rateUnit:'pc',pieceKg:0,pcsPerBox:1,hsn:v.hsn||'',gst:num(v.gst)||18};if('saleRate' in v)o.saleRate=num(v.saleRate);
+  if(rec&&lang==='hi'&&rec.nameHi)o.nameHi=n;else{o.name=n;if(!rec)o.nameHi=n}const sv=DB.save('products',Object.assign({...(rec||{})},o,{id:rec?.id}));if(!rec&&num(v.open))DB.save('stockTx',{date:today(),item_id:sv.id,qty:num(v.open),type:'adjust',note:L('शुरुआती स्टॉक','Opening stock')})},
+ onDelete:rec&&ed?()=>{if(DB.all('stockTx').some(t=>t.item_id===rec.id)||DB.all('invoices').some(x=>(x.lines||[]).some(l=>l.product_id===rec.id))){DB.save('products',{...rec,active:false});return L('इसका हिसाब है — बंद कर दिया','Has entries — hidden')}DB.del('products',rec.id)}:null})}
 function productForm(rec){const ed=can('product',2),money=can('money');
  const own=[['own',L('अपना पैटर्न','Own pattern'),'']].concat(DB.all('parties').filter(p=>p.active!==false&&p.type!=='supplier').map(p=>[p.id,p.name,p.city||'']));
- formSheet({title:rec?nm(rec):L('नया पैटर्न','New pattern'),icon:'pattern',rec:{...(rec||{pcsPerBox:1,sets:1,rateUnit:'kg',condition:'good',grade:'FG 200'}),name:rec?nm(rec):'',party_id:rec?.owner==='party'&&rec.party_id?rec.party_id:'own',bunchKg:rec?.bunchEst?'':rec?.bunchKg},
+ formSheet({title:rec?nm(rec):L('नया पैटर्न','New pattern'),icon:'pattern',rec:{...(rec||{pcsPerBox:1,sets:1,rateUnit:'kg',condition:'good',grade:'FG 200',fam:ctx.fam&&ctx.fam!=='trade'?ctx.fam:'other'}),name:rec?nm(rec):'',party_id:rec?.owner==='party'&&rec.party_id?rec.party_id:'own',bunchKg:rec?.bunchEst?'':rec?.bunchKg},
  fields:[{k:'name',label:L('नाम','Name'),req:1},{k:'party_id',type:'select',label:L('पैटर्न किसका','Whose pattern'),opts:own},
   {k:'pcsPerBox',type:'num',label:L('1 साँचे में कितने पीस','Pieces per mould'),req:1},{k:'pieceKg',type:'num',label:L('1 पीस का वज़न kg','Weight of 1 piece kg'),req:1,step:.1},
   {k:'dayPcs',type:'num',label:L('कितने पीस बनाने पर 1 हाज़री','Pieces that make 1 day'),hint:L('पीस गिनो, साँचे नहीं','Count pieces, not moulds')},
   {k:'bunchKg',type:'num',more:0,label:L('1 साँचे का कुल मेटल kg (रनर-राइज़र सहित)','Metal per mould kg (with runner-riser)'),step:.5,hint:L('पता न हो तो खाली छोड़ो — पहली भट्टी के बाद गुच्छा तौल कर भरना','Leave blank if unknown — weigh a bunch after the first heat')},
-  {k:'patternNo',more:1,label:L('पैटर्न नंबर','Pattern no.')},{k:'sets',type:'num',more:1,label:L('कितने सेट','How many sets'),hint:L('1 सेट = एक प्लान में एक ही मोल्डर को','1 set = one moulder per plan')},
+  {k:'fam',type:'chips',more:1,label:L('किस चीज़ का पैटर्न','Pattern group'),opts:FAMS()},{k:'patternNo',more:1,label:L('पैटर्न नंबर','Pattern no.')},{k:'sets',type:'num',more:1,label:L('कितने सेट','How many sets'),hint:L('1 सेट = एक प्लान में एक ही मोल्डर को','1 set = one moulder per plan')},
   {k:'grade',type:'chips',more:1,label:L('ग्रेड','Grade'),opts:['FG 150','FG 200','FG 220','FG 260','FG 300'].map(g=>[g,g])},
   ...(money&&DB.all('workers').some(w=>w.active!==false&&w.work==='moulder'&&w.pay==='piece')?[{k:'boxRate',type:'num',more:1,label:L('पीस-रेट मोल्डर की मज़दूरी ₹ / साँचा','Piece-rate moulder ₹ / mould')}]:[]),
   ...(money&&DB.all('workers').some(w=>w.active!==false&&w.work!=='moulder'&&w.pay==='piece')?[{k:'fettleRate',type:'num',more:1,label:L('फ़ेटलिंग रेट ₹ / पीस','Fettling rate ₹ / piece')}]:[]),
@@ -1534,7 +1585,7 @@ function purCalc(p){let taxable=0,tax=0;const rows=(p.lines||[]).map(l=>{const q
 function noteCalc(n){const t=+n.amount||0,g=t*(+n.gst||0)/100,intra=isIntra(n.party_id);return{taxable:t,cgst:intra?r2(g/2):0,sgst:intra?r2(g/2):0,igst:intra?0:r2(g),tax:r2(g),total:Math.round(t+g)}}
 const sentQty=(pid,oid)=>sum(DB.all('invoices'),i=>(!oid||i.order_id===oid)?sum((i.lines||[]).filter(l=>l.product_id===pid),l=>+l.pcs||0):0);
 const returnedQty=pid=>sum(DB.all('notes').filter(n=>n.kind==='credit'&&n.ret_product_id===pid),n=>+n.ret_pcs||0);
-const madeQty=pid=>sum(DB.all('heats').filter(resOK),h=>sum((h.pours||[]).filter(x=>DB.get('moulds',x.mould_id)?.product_id===pid),x=>+x.good||0));
+const madeQty=pid=>prod(pid).trade?sum(DB.all('stockTx').filter(t=>t.item_id===pid),t=>+t.qty||0):sum(DB.all('heats').filter(resOK),h=>sum((h.pours||[]).filter(x=>DB.get('moulds',x.mould_id)?.product_id===pid),x=>+x.good||0));
 const fgFree=pid=>madeQty(pid)-sentQty(pid)+returnedQty(pid);
 function ledger(pid){const p=party(pid),E=[];const add=(date,kind,ref,dr,cr,col,id)=>E.push({date,kind,ref,dr:r2(dr),cr:r2(cr),col,id});
  if(+p.opening)add('',L('शुरुआती बकाया','Opening balance'),'',Math.max(0,+p.opening),Math.max(0,-p.opening));
@@ -1695,7 +1746,7 @@ function purchaseForm(rec,pre){const money=can('money'),ed=can('purchase',2);con
    v.freight=num(v.freight)||'';if(v.status==='ordered'&&!rec?.poNo)v.poNo=nextNo('purchases','PO',v.date);const saved=DB.save('purchases',Object.assign(v,{lines:ls,id:rec?.id,poNo:v.poNo||rec?.poNo||''}));syncPurchaseStock(saved);reqHook(saved);
    ls.forEach(l=>{if(l.rate){const it=item(l.item_id);if(it.id&&+it.rate!==l.rate){it.rate=l.rate;persist()}}});if(v.status==='ordered')setTimeout(()=>docView('po',saved),50);else if(!rec&&can('accounts',2))setTimeout(()=>{let t=0;try{t=Math.round(purCalc(saved).total||0)}catch(e){}toastAct(L('माल दर्ज ✓','Material saved ✓'),L('पैसा भी दिया?','Paid now?'),()=>payForm(null,'out',{party_id:v.party_id,amount:t||''}))},60)},
   onDelete:rec&&ed?()=>{DB.del('purchases',rec.id);syncPurchaseStock(DB.get('purchases',rec.id))}:null});
- const itOpts=()=>DB.all('items').map(i=>[i.id,`${nm(i)} (${i.unit})`]);
+ const itOpts=()=>DB.all('items').map(i=>[i.id,`${nm(i)} (${i.unit})`]).concat(DB.all('products').filter(p=>p.trade&&p.active!==false).map(p=>[p.id,`${nm(p)} (${L('नग','pcs')}) · ${L('बाहर का माल','bought-out')}`]));
  const le=lineEditor($('#plines'),lines,[{k:'item_id',label:L('माल','Item'),full:1,html:lpick('item_id',itOpts),after:l=>{const it=item(l.item_id);if(!l.rate)l.rate=it.rate||''},redraw:1},{k:'qty',label:L('काँटे का वज़न','Scale weight'),html:lnum('qty')},{k:'billQty',label:L('बिल का वज़न','Bill weight'),html:lnum('billQty')},...(money?[{k:'rate',label:L('रेट ₹','Rate ₹'),html:lnum('rate')},{k:'gst',label:'GST %',html:lnum('gst')}]:[])],()=>tot());
  le.setInfo(l=>{const d=num(l.billQty)-num(l.qty);return l.qty&&l.billQty&&d?`<div class="small bad">${L('बिल और काँटे में फ़र्क','Bill vs scale')}: ${N(d)} ${item(l.item_id).unit||''} ${d>0?L('(काँटे पर कम)','(less on scale)'):''}</div>`:''});
  function tot(){const e=$('#ptot');if(!e)return;const k=purCalc({lines:lines.map(l=>({...l,qty:num(l.qty),billQty:num(l.billQty),rate:num(l.rate),gst:num(l.gst)})),freight:num($('#f_freight')?.value),party_id:r.party_id});e.innerHTML=money?`${L('माल','Goods')} ${R(k.taxable)} + GST ${R(k.tax)} = <b style="font-size:20px">${R(k.total)}</b> <span class="mut small">(GST ${L('इनपुट क्रेडिट','input credit')} ${R(k.tax)})</span>`:L('रेट मुनीम भरेगा','Munim will fill rates')};
@@ -1920,7 +1971,7 @@ function wtxForm(rec,w,kind){const T={advance:L('एडवांस दिया
  formSheet({title:`${w.name} — ${T[kind]}`,icon:'rupee',rec:rec||{date:today(),account_id:cashAcct()?.id,amount:kind==='pay'&&wBal(w)>0?wBal(w):''},fields:[{k:'amount',type:'num',label:L('रकम ₹','Amount ₹'),req:1,step:500},{k:'date',type:'date',label:L('तारीख','Date')},...(cash?[{k:'account_id',type:'seg',label:L('कहाँ से दिया','Paid from'),opts:DB.all('accounts').map(a=>[a.id,a.name])}]:[]),{k:'note',label:L('नोट','Note')}],
  onSave:v=>{v.amount=num(v.amount);if(!cash)v.account_id='';DB.save('wtx',Object.assign(v,{worker_id:w.id,kind,id:rec?.id}))},onDelete:rec?()=>DB.del('wtx',rec.id):null})}
 /* ---------- machines ---------- */
-const MTYPE=()=>[['cupola',L('भट्टी (कपोला)','Cupola')],['blower',L('ब्लोअर','Blower')],['muller',L('सैंड मिक्सर / मलर','Sand mixer / muller')],['grinder',L('ग्राइंडर','Grinder')],['hoist',L('क्रेन / चेन ब्लॉक','Crane / hoist')],['kanta',L('काँटा (वज़न)','Weighbridge / scale')],['dg',L('जनरेटर','Generator')],['compressor',L('कंप्रेसर','Compressor')],['other',L('अन्य','Other')]];
+const MTYPE=()=>[['cupola',L('भट्टी (कपोला)','Cupola')],['tumbler',L('टंबलर','Tumbler')],['blast',L('सैंड ब्लास्ट','Sand blast')],['blower',L('ब्लोअर','Blower')],['muller',L('सैंड मिक्सर / मलर','Sand mixer / muller')],['grinder',L('ग्राइंडर','Grinder')],['hoist',L('क्रेन / चेन ब्लॉक','Crane / hoist')],['kanta',L('काँटा (वज़न)','Weighbridge / scale')],['dg',L('जनरेटर','Generator')],['compressor',L('कंप्रेसर','Compressor')],['other',L('अन्य','Other')]];
 const hrsISO=(a,b)=>Math.max(0,(new Date(b)-new Date(a))/36e5);
 function mNext(mc){const out={};if(+mc.serviceDays&&mc.lastService)out.service=addDays(mc.lastService,+mc.serviceDays);if(mc.calibDue)out.calib=mc.calibDue;return out}
 function mDown(mc,from,to){return sum(DB.all('mlog').filter(l=>l.machine_id===mc.id&&l.kind==='breakdown'&&l.date>=from&&l.date<=to),l=>+l.hours||0)+(mc.downSince&&today()>=from?hrsISO(mc.downSince,new Date().toISOString()):0)}
@@ -2315,13 +2366,15 @@ function exportAll(){if(!window.XLSX){toast(L('Excel लोड हो रहा 
  if(can('audit'))add('ChangeLog',S.audit.filter(a=>a.company_id===DB.cid()).map(a=>({At:a.at,User:DB.get('users',a.user_id)?.name||'',Action:a.action,Table:a.col,Record:a.rec_id})));
  saveFile(`Dhalai full data ${today()}.xlsx`,new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})]))}
 
-if(window.__TEST)window.__dh={S:()=>S,U:()=>U,DB,invCalc,purCalc,noteCalc,ledger,aging,acctBook,heatCalc,orderProg,fgFree,stockOf,inWords,moneyTotals,resolveCharge,crewTotal,can,go,render};
+if(window.__TEST)window.__dh={doFresh,ensureReal,syncCols,S:()=>S,U:()=>U,DB,invCalc,purCalc,noteCalc,ledger,aging,acctBook,heatCalc,orderProg,fgFree,stockOf,inWords,moneyTotals,resolveCharge,crewTotal,can,go,render};
 /* ============ boot ============ */
 addEventListener('hashchange',()=>{const r=location.hash.slice(1);if(U&&r&&r!==route)go(r,{},true)});
 document.addEventListener('input',e=>{const t=e.target;if(t.dataset&&t.dataset.digits!==undefined||t.id==='lm'){const c=t.value.replace(/[०-९]/g,d=>'०१२३४५६७८९'.indexOf(d)).replace(/\D/g,'').slice(0,t.id==='lm'?10:+t.dataset.digits);if(c!==t.value)t.value=c}},true);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#sheet').hidden)closeSheet()});
 (async()=>{lang=prefs.get('lang','hi');document.documentElement.lang=lang;applyTheme();
  await IDB.open();await syLoad();S=await IDB.get('state');const WHI={"Gopal": "गोपाल", "Kamlesh": "कमलेश", "Mukesh": "मुकेश", "Munim ji": "मुनीम जी", "Pappu": "पप्पू", "Raju": "राजू", "Ramesh": "रमेश", "Ramlal": "रामलाल", "Sanju": "संजू", "Suresh": "सुरेश"};if(!S||!S.companies||(S.meta||{}).v!==6){seed();persist()}if(!S.meta.dayP){(S.products||[]).forEach(p=>{if(!p.dayPcs&&p.dayBoxes)p.dayPcs=p.dayBoxes*(+p.pcsPerBox||1)});(S.workers||[]).forEach(w=>{if(w.work==='moulder'&&w.pay==='piece'&&['रमेश','सुरेश','मुकेश','राजू'].includes(w.name)){w.pay='haazri';w.rate=w.rate||700}});const T0=new Date(Date.now()+198e5).toISOString().slice(0,10);(S.plans||[]).forEach(p=>{if(p.date<T0)p.closed=1;else if(p.mould_id&&!p.done)p.done=p.target});S.meta.dayP=1;persist()}
+if(!S.meta.real2&&S.meta.real1&&(S.meta.fresh||(typeof SY!=='undefined'&&SY.sess&&SY.sess()?.company))){ensureReal();S.meta.real2=1;persist()}else if(!S.meta.real2&&S.meta.real1&&!S.meta.fresh){seed();persist()}
+if(!S.meta.real1){if(S.meta.fresh||(typeof SY!=='undefined'&&SY.sess&&SY.sess()?.company)){ensureReal();S.meta.real1=1;persist()}else{seed();persist()}}
 if(!S.meta.dayB){const DBX={'P-101':10,'P-102':8,'P-103':8,'BP-07':6,'P-104':10,'KM-02':5};(S.products||[]).forEach(p=>{if(!p.dayBoxes&&DBX[p.patternNo])p.dayBoxes=DBX[p.patternNo]});S.meta.dayB=1;persist()}if(!S.meta.hiN){(S.workers||[]).forEach(w=>{if(WHI[w.name])w.name=WHI[w.name]});S.companies.forEach(c=>{if(c.crew&&c.crew.name==='Shankar (bhatti theka)')c.crew.name='शंकर (भट्टी ठेका)'});S.meta.hiN=1;persist()}
  const uidS=prefs.get('uid','');U=uidS?S.users.find(u=>u.id===uidS&&u.active&&!u.deleted)||null:null;
  route=location.hash.slice(1)||'home';if(route==='heatedit')route='heat';try{history.replaceState({r:'home',c:{},guard:1},'','#home');history.pushState({r:route,c:{}},'','#'+route)}catch(e){}render();
